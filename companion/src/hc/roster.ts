@@ -61,7 +61,7 @@ function row(machineId: string, paneId: string, terminal: TrackedTerminal, doc: 
   const seen = labels?.["herdr.seen"];
   return {
     paneId, terminalId, conversationId: paneId, workspaceId: room.id, workspaceLabel: room.name, tabId: paneId,
-    previewStamp: createHash("sha256").update(terminalId).digest("hex"),
+    previewStamp: createHash("sha256").update(JSON.stringify([terminalId, kind])).digest("hex"),
     agent: kind, label: agentLabel(kind), status: shown,
     ...(resting && { resting: true }), snippet, modelLabel: labels?.["agent.model"],
     contextPercent: context ? sanitizeContextPercent(Number(context)) : undefined,
