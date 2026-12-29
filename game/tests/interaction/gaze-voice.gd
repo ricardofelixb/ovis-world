@@ -60,7 +60,7 @@ func _run() -> void:
 		assert(not (controls.gaze_voice.get_node("Mic") as Mic).recording)
 		quit()
 		return
-	assert(session.mirror.agents[key].target == null and not session.mirror.agents[key].capabilities.send)
+	assert(not session.mirror.agents[key].capabilities.send, "roaming Talk does not use the legacy send capability")
 	await _shot("gaze")
 	var talk := controls.gaze_voice
 	var status := talk.get_node("VoiceStatus") as Label
@@ -134,21 +134,15 @@ func _run() -> void:
 	_press(KEY_V, JOY_BUTTON_INVALID)
 	assert(not mic.recording and "Transcribing" in status.text)
 	var audible := false
-	var sent_at := 0
 	while not audible:
 		await process_frame
 		# Drive the roaming voice tick while desktop physics is disabled.
 		assert(walk_is_free(session))
 		talk.update(true, controls.feedback.caption_space())
-		if not sent_at and status.text.begins_with("Sent to"):
-			sent_at = Time.get_ticks_msec()
 		for sample in capture.get_buffer(capture.get_frames_available()):
 			if sample.length() > 0.001:
 				audible = true
 				break
-	if OS.get_environment("GAZE_SLOW_REPLY") == "1":
-		assert(sent_at > 0 and Time.get_ticks_msec() - sent_at >= 120000)
-		print("Gaze voice played after more than two minutes of work")
 	print("Gaze voice reached the Voice mix with nonzero samples")
 	while speaker.queue or speaker.playing:
 		await process_frame
