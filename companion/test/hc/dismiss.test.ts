@@ -7,7 +7,7 @@ import { fakeHc, rpc, rpcError } from "../fake-hc";
 
 const terminal = (address: string, created_ms: number): Terminal => ({ address, created_ms, state: "live", argv: ["pi"], cwd: "/tmp" });
 
-test.each(["unchanged", "restarted", "replaced in roster", "wrong address", "lost", "unavailable", "not_found"])("dismiss requires a verified live binding (%s)", async scenario => {
+test.each(["unchanged", "restarted", "replaced in roster", "wrong address", "shell", "different harness", "lost", "unavailable", "not_found"])("dismiss requires a verified live binding (%s)", async scenario => {
   const attempted = ["unchanged", "lost", "unavailable", "not_found"].includes(scenario);
   let world = emptyWorld();
   const local = terminal("t7", 100), remote = terminal("sky/t7", 100);
@@ -16,7 +16,9 @@ test.each(["unchanged", "restarted", "replaced in roster", "wrong address", "los
   const hc = await fakeHc({ onCall({ method, id }, peer) {
     if (method === "terminal.get") {
       if (scenario === "replaced in roster") roster.apply({ seq: 1, type: "restarted", terminal: remote.address, data: { ...remote, created_ms: 200 } });
-      peer.write(rpc(id, scenario === "restarted" ? { ...remote, created_ms: 200 } : scenario === "wrong address" ? local : remote));
+      const foreground = scenario === "shell" ? "sh" : scenario === "different harness" ? "codex" : undefined;
+      const current = foreground ? { ...remote, foreground: { name: foreground, argv: [foreground] } } : remote;
+      peer.write(rpc(id, scenario === "restarted" ? { ...remote, created_ms: 200 } : scenario === "wrong address" ? local : current));
     } else if (method === "terminal.kill") {
       if (scenario === "lost") peer.destroy();
       else if (scenario === "unavailable" || scenario === "not_found") peer.write(rpcError(id, scenario));
