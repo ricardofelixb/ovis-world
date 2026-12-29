@@ -48,11 +48,13 @@ export const isLiveTerminal = (terminal: Terminal) => terminal.state === "live" 
 export const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
   || !!terminal.foreground?.argv.some(arg => arg.split(/[\\/]/).at(-1) === "alma-rest.sh");
 
-function row(paneId: string, terminal: TrackedTerminal, doc: RoomDocument | undefined,
+function row(machineId: string, paneId: string, terminal: TrackedTerminal, doc: RoomDocument | undefined,
   kind: string, resting: boolean): RosterRow {
   const { status, labels } = terminal;
   const room = roomOf({ address: paneId, cwd: terminal.cwd, labels }, doc);
   const terminalId = binding(paneId, terminal);
+  const tabId = labels?.["herdr.tab"];
+  const paneName = doc?.paneNames.get(paneId) ?? (tabId ? doc?.tabNames.get(tabId) : undefined);
   const word = statusWord(terminal);
   const settling = atRest(word) && terminal.pendingTurn;
   const shown = resting || settling ? "idle" : word === "error" ? "blocked" : word === "idle" && terminal.advanced ? "done" : word;
@@ -62,6 +64,7 @@ function row(paneId: string, terminal: TrackedTerminal, doc: RoomDocument | unde
   const seen = labels?.["herdr.seen"];
   return {
     paneId, terminalId, workspaceId: room.id, workspaceLabel: room.name,
+    paneName: paneName && ![paneId, terminalId, room.id, machineId].includes(paneName) ? paneName : undefined,
     previewStamp: createHash("sha256").update(JSON.stringify([terminalId, kind])).digest("hex"),
     agent: kind, label: agentLabel(kind), status: shown,
     ...(resting && { resting: true }), snippet, modelLabel: labels?.["agent.model"],
@@ -98,7 +101,8 @@ function inheritRooms(rows: RosterRow[]) {
   }
   return rows.map(row => {
     const lead = leads.get(row)!;
-    return row === lead ? row : { ...row, workspaceId: lead.workspaceId, workspaceLabel: lead.workspaceLabel };
+    return row === lead ? row : { ...row, workspaceId: lead.workspaceId, workspaceLabel: lead.workspaceLabel,
+      paneName: row.paneName === lead.workspaceId ? undefined : row.paneName };
   });
 }
 
@@ -259,7 +263,7 @@ export class HcRoster {
       if (!kind) continue;
       if (!resting) this.harnesses.set(address, { created: terminal.created_ms, kind });
       const doc = this.documents.get(machineId === this.direct.id ? undefined : machine.name);
-      machine.rows.push(row(paneId, terminal, doc, kind, resting));
+      machine.rows.push(row(machineId, paneId, terminal, doc, kind, resting));
     }
     for (const machine of rosters.values()) {
       this.linkParents(machine);

@@ -6,6 +6,8 @@ export type RoomDocument = {
   spaces: ReadonlyMap<string, Room>;
   tabs: ReadonlyMap<string, Room>;
   terminals: ReadonlyMap<string, Room>;
+  paneNames: ReadonlyMap<string, string>;
+  tabNames: ReadonlyMap<string, string>;
 };
 
 const record = (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value)
@@ -21,19 +23,30 @@ function displayName(value: unknown) {
 export const spaceWorkspaceId = (space: string) => `space:${space}`;
 export const folderName = (path?: string) => displayName(path?.split(/[\\/]/).filter(Boolean).at(-1));
 
-function indexTree(root: unknown, room: Room, terminals: Map<string, Room>) {
+function indexTree(root: unknown, room: Room, terminals: Map<string, Room>, paneNames: Map<string, string>, tabName?: string) {
   // Documents are untrusted JSON; a deep tree must not exhaust the call stack.
   const pending = [root];
+  let count = 0, singlePane: string | undefined;
   while (pending.length) {
     const node = record(pending.pop());
     const id = idOf(record(node?.content)?.terminal);
-    if (id && !terminals.has(id)) terminals.set(id, room);
+    if (id) {
+      count++;
+      if (!terminals.has(id)) {
+        terminals.set(id, room);
+        const name = displayName(node?.title);
+        if (name) paneNames.set(id, name);
+        else singlePane = id;
+      }
+    }
     for (const child of entries(node?.children)) pending.push(child);
   }
+  if (count === 1 && singlePane && tabName) paneNames.set(singlePane, tabName);
 }
 
 export function readRooms(value: unknown): RoomDocument {
   const spaces = new Map<string, Room>(), tabs = new Map<string, Room>(), terminals = new Map<string, Room>();
+  const paneNames = new Map<string, string>(), tabNames = new Map<string, string>();
   for (const valueOfSpace of entries(record(value)?.spaces)) {
     const space = record(valueOfSpace);
     const rawId = idOf(space?.id);
@@ -45,11 +58,15 @@ export function readRooms(value: unknown): RoomDocument {
     for (const valueOfTab of space.tabs as unknown[]) {
       const tab = record(valueOfTab);
       const tabId = idOf(tab?.id);
-      if (tabId && !tabs.has(tabId)) tabs.set(tabId, room);
-      indexTree(tab?.root, room, terminals);
+      const name = displayName(tab?.name);
+      if (tabId && !tabs.has(tabId)) {
+        tabs.set(tabId, room);
+        if (name) tabNames.set(tabId, name);
+      }
+      indexTree(tab?.root, room, terminals, paneNames, name);
     }
   }
-  return { spaces, tabs, terminals };
+  return { spaces, tabs, terminals, paneNames, tabNames };
 }
 
 export function roomOf({ address, labels, cwd }: { address: string; labels?: Readonly<Record<string, string>>; cwd: string },
