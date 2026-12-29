@@ -1,8 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { backgroundTerminal, type LiveSession, type MachineState } from "../ovis/world";
 import {
-  backgroundTerminal, knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
-  type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
-} from "../ovis/world";
+  knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
+  type KnownStatus, type SeenFinish,
+} from "./status";
 import type { ServerMessage } from "../ovis/protocol";
 import { moodOf, speciesOf, type Mood, type Species } from "./species";
 
@@ -401,7 +402,7 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   }
   const frame = ev.frame;
   if (frame.pane_id !== agent.paneId) return agent;
-  // Frames don't carry turn labels. Reuse the protocol's roster decision on
+  // Frames don't carry turn labels. Reuse the roster decision on
   // repeats, including plan/context updates that omit the finish entirely.
   const sameEpoch = frame.finish_epoch === undefined || frame.finish_epoch === agent.finish?.epoch;
   const sameFinish = sameEpoch && (frame.finish_id === undefined || frame.finish_id === agent.finish?.id);
