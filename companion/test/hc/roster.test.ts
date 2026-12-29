@@ -213,6 +213,44 @@ const garden = (name: string) => ({ spaces: [{ id: "garden", name, tabs: [{ id: 
   type: "row", children: ["t7", "t8"].map(terminal => ({ type: "block", content: { terminal } })),
 } }] }] });
 
+test("read-only discovery keeps the document room when a connected machine is renamed", async () => {
+  let name = "rohan";
+  const hc = await fakeHc({ terminals: [agent("rohan/t7")], onCall({ method, id, params }, peer) {
+    if (method === "machine.list") peer.write(rpc(id, { machines: [{ name, state: "connected" }] }));
+    else if (method === "doc.get") peer.write(rpc(id, { value: (params as { on?: string }).on === name ? garden("Garden") : null }));
+    else return;
+    return true;
+  } });
+  const owner = new AbortController();
+  let world = emptyWorld();
+  const task = discoverHc(() => ({ kind: "socket", path: hc.path }), owner.signal, event => {
+    world = reduce(world, event, { readOnly: true }).model;
+  }, () => {});
+  const send = (seq: number, type: string, terminal: string, data = {}) => {
+    hc.notify({ method: "event", params: event(seq, type, terminal, data) });
+  };
+  try {
+    await until(() => world.agents["conv:rohan:t7"]);
+    expect(world.agents["conv:rohan:t7"]?.workspaceLabel).toBe("Garden");
+    name = "mark";
+    send(1, "removed", "rohan/t7");
+    send(2, "created", "mark/t7", agent("mark/t7"));
+    // Another machine refresh under the same name must not read its document again.
+    send(3, "removed", "mark/t8");
+    send(4, "created", "mark/t9", agent("mark/t9"));
+    await until(() => world.agents["conv:mark:t9"]);
+    expect(world.agents["conv:mark:t7"]?.workspaceLabel).toBe("Garden");
+    expect(world.agents["conv:rohan:t7"]).toBeUndefined();
+    expect(hc.calls.filter(call => call.method === "doc.get").map(call => call.params)).toEqual([
+      { name: "herdr-app" }, { name: "herdr-app", on: "rohan" }, { name: "herdr-app", on: "mark" },
+    ]);
+  } finally {
+    owner.abort();
+    await task;
+    await hc.close();
+  }
+});
+
 test("read-only grouping reads once at connect, on matching remote doc changes and after missed", async () => {
   const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { labels: { "herdr.space": "fallback" } }),
     agent("rohan/t9", { labels: { "herdr.tab": "tab-garden" } })];
