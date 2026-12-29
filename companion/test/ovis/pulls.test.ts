@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { emptyWorld, type AgentRecord } from "../../src/model";
-import { plainBody } from "../../src/ovis/pull-details";
+import { plainBody } from "../../src/ipc/pull-details";
 import { pullBoards } from "../../src/ovis/pulls";
 import { startFakeOvis } from "../fake-ovis";
 import { testProfile } from "../profile";

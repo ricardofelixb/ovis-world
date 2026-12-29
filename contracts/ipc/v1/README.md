@@ -36,7 +36,11 @@ Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and imme
 
 ## Pull request boards
 
-Send `prs.watch` with the rooms on the current floor (up to three `machine_id` and `workspace_id` pairs) whenever they change and after each `welcome`. Send `paused: true` while the window is unfocused or the host is disconnected, and an empty `rooms` when no office is shown. The companion reads GitHub through the Ovis host's own `gh`, and only for unpaused rooms: the overview every 2 minutes, and each card that could be ready every 5 minutes or when its checks, review or draft state change, four at a time and from the top of each board. A card the player picked up doesn't wait for a free place. Errors back off. Arriving at a room and ending a pause read at once if the data is older than that. `ahead` optionally names up to 16 connected PCs of the other floors. Each is read once, after the current floor has settled, so its boards are full on arrival. A failed one is left for the visit.
+Send `prs.watch` with the rooms on the current floor (up to three `machine_id` and `workspace_id` pairs) whenever they change and after each `welcome`. Send `paused: true` while the window is unfocused or the host is disconnected, and an empty `rooms` when no office is shown. Errors back off, and arriving or ending a pause reads at once if a refresh is due.
+
+With herdr-core, the companion runs plain `gh` in one checkout on each visible, unpaused room's machine. It lists up to 500 open PRs every 2 minutes, with at most four background reads and a 20-second timeout per command. It reads a card separately only to check the state of one that disappeared from the visible list, or to get details when the player picks it up. `ahead` is ignored.
+
+With an Ovis host, the overview refreshes every 2 minutes. Each card that could be ready is read every 5 minutes or when its checks, review or draft state change, four at a time and from the top of each board. A card the player picks up doesn't wait for a free place. `ahead` optionally names up to 16 connected PCs of the other floors. Each is read once, after the current floor has settled; a failed one is left for the visit.
 
 `prs.board` replaces one room's whole board. It arrives after every accepted `prs.watch` once the room's PC has been read, and then only when something changes. Ignore one for a room no longer in view.
 
@@ -44,7 +48,7 @@ Send `prs.watch` with the rooms on the current floor (up to three `machine_id` a
 - `state`: `ready` (GitHub would merge it now and no check is running or failed), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place. A merged card keeps its slot until its stamp runs out.
 - `reason`: why a card is `blocked` (`checks_failed`, `conflicts` or `changes_requested`) or `waiting` (`checks` or `review`). Absent when GitHub gives none, or the card's own read hasn't told yet.
 - `review_requested`: on a non-draft open card on this PC, the fork host's pull list places it under reviews requested from the signed-in user. These sort right after `ready`.
-- `full`: on a card, this host also serves its description, size and age. Only some forks do, only for their own PC and the repositories its accounts list. The companion asks for the route once per connection.
+- `full`: the room's `gh` can supply a description, size and age when the card is picked up. An Ovis host offers this only on some forks, for their own PC and the repositories their accounts list.
 - `more`: open pull requests remaining after the current page.
 - `page` and `pages`: 0-based page index and total pages when the room has more than one page of 8 cards. Each room in `prs.watch` may include `page` (0-based, up to 64) to view later pages.
 - `stale`: on a card, its last read failed. On the board, the last overview failed and the cards are the last known ones. An empty stale board means the pull requests couldn't be read, not that there are none.
@@ -58,7 +62,8 @@ Each `prs.detail` replaces the last one for its `id`. The first comes at once wi
 
 - `reading`: a read is still running. `failed`: one failed, and the frame holds what is known.
 - `url`: always `https://github.com/`. Check it again before opening it.
-- `author`, `head`, `base`, `review`, `checks`, `threads`, `review_threads`: from the official Ovis read. `review` is absent when the repository asks for none. `checks` counts what passed, failed or is running, with up to four failing `names`. `threads` counts unresolved ones, and `review_threads` holds up to six sanitized entries (`path`, optional `line`, optional `author`, plain-text `body` up to 300 characters, optional `comments` count when greater than 1).
+- `author`, `head`, `base`, `review`, `checks`: supplied by `gh` or the Ovis host. `review` is absent when the repository asks for none. `checks` counts what passed, failed or is running, with up to four failing `names`.
+- `threads` and `review_threads`: Ovis only. `threads` counts unresolved threads, and `review_threads` holds up to six sanitized entries (`path`, optional `line`, optional `author`, plain-text `body` up to 300 characters, optional `comments` count when greater than 1). Plain `gh` boards omit `review_requested` and their details omit both thread fields.
 - `body`, `additions`, `deletions`, changed `files` and `opened_at` (epoch milliseconds): only after an open with `full`. `body` is plain text up to 6,000 characters with line breaks, and empty when there is no description.
 
 Any field but `id` can be absent. Leave its row out.
@@ -84,7 +89,7 @@ The companion verifies the passive roster and pane before and after reading (ski
 
 ## Files
 
-Only a player's click on a file link sends `file.open`, with a fresh uint32 `stream_id` shared with the voice counter, the focused `agent_key` and the link's `path`, which is absolute or relative to the pane's folder and may be a bare name. It has no `..` segment, and a link's line stays in the game. The companion accepts it only for the focused terminal, looks the file up on that agent's own PC and in its pane, and answers `file.info` with the resolved absolute `path`, which `file.read` then reads, `name`, `size`, `kind` and `mime`. `kind` is what Ovis calls the file: `image`, `video`, `audio`, `pdf`, `text` or `binary`. Nothing has been read yet.
+Only a player's click on a file link sends `file.open`, with a fresh uint32 `stream_id` shared with the voice counter, the focused `agent_key` and the link's `path`, which is absolute or relative to the pane's folder and may be a bare name. It has no `..` segment, and a link's line stays in the game. The companion accepts it only for the focused terminal, looks the file up on that agent's own PC and in its pane, and answers `file.info` with the resolved absolute `path`, which `file.read` then reads, `name`, `size`, `kind` and `mime`. `kind` is `image`, `video`, `audio`, `pdf`, `text` or `binary`. With herdr-core, the companion resolves the name in the terminal's foreground folder (falling back to its starting folder), searches tracked files of that Git checkout for a missing bare name, and inspects at most 512 bytes before sending `file.info`.
 
 If the game can show that type, send `file.read` once. The contents arrive as binary `file.chunk` packets: four little-endian uint32 words `[1, stream_id, seq, 5]`, then the bytes. `seq` counts from 0. Join them in order until `file.end`, which has no `error` when the file is complete. The companion currently sends one packet of up to 4 MiB and refuses larger files, before the read or during it.
 

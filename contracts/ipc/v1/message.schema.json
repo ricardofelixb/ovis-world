@@ -23,7 +23,7 @@
         "id":{"$ref":"#/definitions/hireId"},"name":{"$ref":"#/definitions/hireName"}}}},
       "agents":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{
         "kind":{"$ref":"#/definitions/hireId"},"label":{"$ref":"#/definitions/hireName"}}}}}},
-    "prMachine": {"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},
+    "prMachine": {"type":"string","maxLength":128,"pattern":"^(?:hc:)?[A-Za-z0-9_.-]+$"},
     "prWorkspace": {"type":"string","minLength":1,"maxLength":256},
     "prCard": {"type":"object","additionalProperties":false,"required":["id","number","title","state"],"properties":{
       "id":{"type":"string","pattern":"^[0-9a-f]{16}$"},"number":{"type":"integer","minimum":1},

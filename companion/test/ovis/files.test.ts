@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { emptyWorld, type AgentRecord, type MachineRecord } from "../../src/model";
-import { fileReader, MAX_FILE_BYTES } from "../../src/ovis/files";
+import { MAX_FILE_BYTES } from "../../src/ipc/files";
+import { fileReader } from "../../src/ovis/files";
 import { startFakeOvis } from "../fake-ovis";
 
 const agent = (paneId: string, machineId: string, freshness = "live") => ({ key: paneId, paneId, machineId, freshness }) as AgentRecord;

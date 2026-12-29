@@ -175,6 +175,7 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   const watch = frame("prs.watch");
   expect(watch).toBeDefined();
   expect(validate({ ...watch, rooms: [], paused: true })).toBeTrue();
+  expect(validate({ ...watch, rooms: [{ machine_id: "hc:local", workspace_id: "w" }] })).toBeTrue();
   for (const invalid of [{ extra: 1 }, { paused: 1 }, { rooms: Array(4).fill(watch.rooms[0]) }, { rooms: [{ machine_id: "a/b", workspace_id: "w" }] },
     { rooms: [{ machine_id: "sky", workspace_id: "" }] }, { rooms: [{ machine_id: "sky" }] },
     { rooms: [{ machine_id: "sky", workspace_id: "w", page: -1 }] }, { rooms: [{ machine_id: "sky", workspace_id: "w", page: 65 }] }]) {

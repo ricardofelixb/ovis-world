@@ -81,7 +81,10 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
               const on = data?.machine;
               if (data?.name !== HERDR_APP || (on !== undefined && typeof on !== "string") || !roster.hasConnectedMachine(on)) continue;
               const document = await readDocument(on);
-              if (!signal.aborted) roster.updateDocument(on, document);
+              if (!signal.aborted) {
+                roster.updateDocument(on, document);
+                onChange?.();
+              }
               continue;
             }
             // hc also sends removed when a remote line loses its roster. Read

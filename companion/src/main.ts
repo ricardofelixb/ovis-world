@@ -9,8 +9,10 @@ import { seenFinishBody, seenFinishKey } from "./model/status";
 import { discover } from "./ovis/discovery";
 import { hcCard } from "./hc/card";
 import { discoverHc } from "./hc/discovery";
+import { hcFiles } from "./hc/files";
 import { hcHire } from "./hc/hire";
 import { hcPreviews } from "./hc/preview";
+import { hcPulls } from "./hc/pulls";
 import { hcDesk, type HcTerminals } from "./hc/terminal";
 import { ovisDesk } from "./ovis/desk";
 import { ovisDismiss } from "./ovis/dismiss";
@@ -47,6 +49,7 @@ let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 let pulls: ReturnType<typeof pullBoards> | undefined;
 let files: ReturnType<typeof fileReader> | undefined;
+let hcFileState: ReturnType<typeof hcFiles> | undefined;
 let voices: ReturnType<typeof voiceControl> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
@@ -69,8 +72,13 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   }, () => ovisCard?.speechWatch());
   const hcAgents = !useOvis ? hcHire(() => hc, () => world) : null;
   hire = hireDesk(config ? ovisHire(config, () => world) : hcAgents, send, signal);
-  if (config) pulls = pullBoards(config, send, signal, () => world);
+  const hcBoards = useOvis ? undefined : hcPulls(() => hc, send, signal);
+  pulls = config ? pullBoards(config, send, signal, () => world) : hcBoards?.request;
   if (config) files = fileReader(config, send, signal, () => world, binary, blocked);
+  else if (!useOvis) {
+    hcFileState = hcFiles(() => hc, key => terminal?.focusedAgent(key), send, signal, binary, blocked);
+    files = hcFileState.request;
+  }
   let speaks = engine.installed();
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
@@ -86,6 +94,8 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     if (event.kind === "snapshot") snapshot();
     else send({ type: "world.patch", ...patch });
     terminal?.(world);
+    hcFileState?.sync();
+    hcBoards?.sync();
     card?.sync();
     activity?.();
   }
@@ -113,7 +123,14 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   else void discoverHc(() => {
     if (!settings) throw new Error("Invalid World config");
     return hcTarget(settings.ssh);
-  }, signal, publish, linkState, connection => { hc = connection; }, () => card?.sync());
+  }, signal, publish, linkState, connection => {
+    hc = connection;
+    hcFileState?.sync();
+    if (!connection) hcBoards?.sync();
+  }, () => {
+    card?.sync();
+    hcBoards?.sync();
+  });
   const clock = setInterval(() => {
     const at = Math.floor(performance.now());
     if (Object.values(world.agents).some(a => a.awayUntil !== undefined && a.awayUntil <= at)) publish({ kind: "tick", at });
@@ -128,6 +145,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
 }, key => {
   focusedKey = key;
   terminal?.(world, key);
+  hcFileState?.sync();
   card?.focus(key);
 }, (key, finish) => {
   if (localSeen) localSeen(key, finish);

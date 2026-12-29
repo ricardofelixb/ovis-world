@@ -390,6 +390,21 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_done()
 
 
+func test_full_card_without_threads_keeps_the_body_and_hides_thread_controls() -> void:
+	_office()
+	_show([_full(4)])
+	_stand(4)
+	_press(KEY_E)
+	var facts := FULL.duplicate()
+	facts.erase("threads")
+	_tell(facts)
+	check(_asked_full() and held.details._scroll.visible and held.details.body.text == FULL.body, "Plain gh supplies the description")
+	check(not _shown("threads") and not held.details._threads_hint.visible, "No unresolved row or shortcut without thread data")
+	_press(KEY_T)
+	check(not held.details._threads_box.visible, "The shortcut does not switch to an empty thread view")
+	_done()
+
+
 func _frame() -> Array:
 	var details := held.details
 	details.propagate_notification(Container.NOTIFICATION_SORT_CHILDREN)
