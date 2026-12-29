@@ -4,6 +4,7 @@ import { discoverHc } from "../../src/hc/discovery";
 import { fakeHc, frame, rpc } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 import { agentKind } from "../../src/hc/agents";
+import { readRooms } from "../../src/hc/rooms";
 import { emptyWorld, reduce, type WorldEvent } from "../../src/model";
 
 export const agent = (address: string, fields: Partial<Terminal> = {}): Terminal => ({
@@ -92,6 +93,26 @@ test("publish machine names separately from World IDs without changing hc routin
   expect(roster.terminal("hc:local", "t7")?.address).toBe("t7");
   expect(roster.terminal("hc:vps", "t7")?.address).toBe("vps/t7");
   expect(roster.terminal("hc:hc:local", "t7")?.address).toBe("local/t7");
+});
+
+test("publishes safe pane titles and tab names from the machine's Herdr layout", () => {
+  const { roster, world } = setup();
+  const pane = (terminal: string, title?: string) => ({ type: "block", title, content: { terminal } });
+  const doc = readRooms({ spaces: [{ id: "garden", tabs: [
+    { id: "split", name: "Shared tab", root: { type: "row", children: [
+      pane("t1", "Clock repair"), pane("t2", " "), pane("t3"), pane("t4", "/private/path"), pane("t5", "t5"), pane("t6", "local"),
+    ] } },
+    { id: "solo", name: "Solo tab", root: pane("t7") },
+    { id: "named-solo", name: "Other tab", root: pane("t8", "Named pane") },
+  ] }] });
+  const onSplit = { "herdr.tab": "split" };
+  roster.start({ seq: 0, terminals: [agent("t1", { labels: onSplit }), agent("t2", { labels: onSplit }),
+    ...[3, 4, 5, 6, 7, 8].map(n => agent(`t${n}`)), agent("rohan/t1"),
+  ] }, [{ name: "rohan", state: "connected" }], new Map([[undefined, doc]]));
+  const name = (id: number) => world().agents[`conv:local:t${id}`]?.paneName;
+  expect([name(1), name(2), name(7), name(8)]).toEqual(["Clock repair", "Shared tab", "Solo tab", "Named pane"]);
+  for (const id of [3, 4, 5, 6]) expect(name(id)).toBeUndefined();
+  expect(world().agents["conv:hc:rohan:t1"]?.paneName).toBeUndefined();
 });
 
 test("turn events update the finish without changing the terminal lifecycle", () => {
