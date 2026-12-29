@@ -1,0 +1,46 @@
+story_id: e01s09
+title: "Open files that an agent names"
+spec: e01s09-open-files.md
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: "Move the path rules out of the Ovis reader"
+    verify: "bun test --cwd companion test/terminal/screen.test.ts test/ovis/files.test.ts"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: ["unit"]
+  - id: 2
+    description: "Resolve files and read text and binary data through hc"
+    verify: "bun test --cwd companion test/hc/files.test.ts"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Security Review"]
+  - id: 3
+    description: "Check the viewer"
+    verify: "tools/godot-test.sh game/tests/interaction"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: ["integration"]
+  - id: 4
+    description: "Read a file through a real core"
+    verify: "tools/hc-live.sh files"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]
+  - id: 5
+    description: "Keep the whole companion green"
+    verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]

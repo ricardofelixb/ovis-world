@@ -1,0 +1,54 @@
+story_id: e01s01
+title: "Connect to hc and seat live agents"
+spec: e01s01-connect-and-seat-agents.md
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: "Add the fake hc server and the framed client with calls, streams, credit and errors"
+    verify: "bun test --cwd companion test/hc/client.test.ts"
+    risk: P0
+    status: passing
+    allure:
+      severity: critical
+      categories: ["unit"]
+  - id: 2
+    description: "Resolve the local socket, the Windows pipe and the ssh command"
+    verify: "bun test --cwd companion test/hc/endpoint.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Security Review"]
+  - id: 3
+    description: "Turn terminals, machines and events into rosters"
+    verify: "bun test --cwd companion test/hc/roster.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["unit"]
+  - id: 4
+    description: "Use hc in main.ts when no url is set, and print the not-found state in the lift"
+    verify: "bun test --cwd companion test/hc/companion.test.ts && tools/integration.sh arrival"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration"]
+  - id: 5
+    description: "Add tools/hc-live.sh and check the client against a real isolated core"
+    verify: "tools/hc-live.sh connect"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration"]
+  - id: 6
+    description: "Keep the whole companion green"
+    verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]

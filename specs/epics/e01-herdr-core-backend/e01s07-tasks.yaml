@@ -1,0 +1,46 @@
+story_id: e01s07
+title: "Dictate and paste images at a desk"
+spec: e01s07-dictate-and-paste.md
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: "Dictate at the desk that started the take"
+    verify: "bun test --cwd companion test/hc/card.test.ts -t dictation"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]
+  - id: 2
+    description: "Put an image beside the terminal and type its path"
+    verify: "bun test --cwd companion test/hc/card.test.ts -t image"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["Security Review"]
+  - id: 3
+    description: "Wire the card into the companion"
+    verify: "bun test --cwd companion test/hc"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]
+  - id: 4
+    description: "Put a real file and read its path back"
+    verify: "tools/hc-live.sh image"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]
+  - id: 5
+    description: "Keep the whole companion green"
+    verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]

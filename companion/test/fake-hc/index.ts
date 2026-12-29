@@ -38,7 +38,7 @@ export async function fakeHc(options: {
     peer.on("close", () => peers.delete(peer));
     let plain = true;
     let buffer = Buffer.alloc(0);
-    peer.on("data", chunk => {
+    peer.on("data", (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
       if (plain) {
         const end = buffer.indexOf(10);
@@ -85,4 +85,3 @@ export async function fakeHc(options: {
     },
   };
 }
-EOF

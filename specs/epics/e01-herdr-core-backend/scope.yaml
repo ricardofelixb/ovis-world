@@ -1,0 +1,67 @@
+feature_name: herdr-core backend
+date: "2026-12-28"
+core_value: >-
+  Ovis World shows and drives agents through the player's existing herdr-core (hc), without an Ovis host or SDK.
+summary: |
+  World reads agents, terminals, files and pull requests through the Ovis host and its SDK. That needs a pinned copy of
+  the Ovis sources, a second server and code that parses each agent's transcript.
+
+  hc already runs the terminals, joins machines, reports status and carries files and commands. World will talk to the
+  local hc core directly. The app name, the 3D office, the install and config paths and the game-to-companion IPC stay.
+
+  Features that only existed in Ovis go away: notebooks, host transcription, the subscription usage poller and seen
+  sync. A config with an Ovis `url` selects the existing code only during the migration. There is no compatibility
+  requirement, fallback or second backend in the shipped app.
+in_scope:
+  - {item: "Connect to the local hc socket or named pipe, or over SSH, and seat live agents from every machine", stories: [e01s01]}
+  - {item: "Rooms from Herdr spaces, helpers from hc parents, resting Alma panes, hc labels", stories: [e01s02]}
+  - {item: "Watch a live terminal without changing its size, on a Ghostty engine kept in this repo", stories: [e01s03]}
+  - {item: "Type, scroll and resize to the seated panel or fullscreen grid while seated", stories: [e01s04]}
+  - {item: "Desk previews, finish notices and local seen state", stories: [e01s05]}
+  - {item: "Hire and dismiss agents, browse folders", stories: [e01s06]}
+  - {item: "Dictate and paste images at a desk", stories: [e01s07]}
+  - {item: "Talk, Broadcast and Replay with local voices", stories: [e01s08]}
+  - {item: "Open files that an agent names", stories: [e01s09]}
+  - {item: "Pull request boards and cards through plain gh", stories: [e01s10]}
+  - {item: "Remove notebooks", stories: [e01s11]}
+  - {item: "Replace the subscription usage strip with each agent's own hc labels", stories: [e01s12]}
+  - {item: "Remove the Ovis backend, its IPC leftovers and the fake Ovis host", stories: [e01s13]}
+  - {item: "Remove Ovis from the build, CI, packages and docs", stories: [e01s14]}
+out_of_scope:
+  - {item: "Renaming the app, its paths, the ovis-world-ipc protocol or OVIS_* render variables", why: "Deferred so this change is only the backend swap."}
+  - {item: "Compatibility with an Ovis host after e01s13", why: "There are no outside World users to support."}
+  - {item: "Writing the herdr-app document, herdr.tab or herdr.seen", why: "Herdr and Alma own them. World only reads."}
+  - {item: "Starting, stopping or updating the user's hc core", why: "It affects every terminal the user has."}
+  - {item: "Transcript parsing and speaking an answer before the turn ends", why: "hc has no transcripts. World reads the screen and status."}
+  - {item: "Restoring a saved grid on stand or enforcing a grid against other viewers", why: "The next focused viewer sets its own size. World must not fight it."}
+  - {item: "Naming a new workspace in the hire card", why: "World doesn't write Herdr's layout, so a new room takes its folder's name."}
+  - {item: "hc templates in the hire card", why: "templates.list has no machine argument, so it can't describe a remote floor."}
+  - {item: "Speech to text on macOS and Windows", why: "It only existed through the Ovis host. The local transcriber is Linux only."}
+  - {item: "Per-provider subscription totals", why: "hc reports quota per agent, as a label the agent sets."}
+constraints:
+  - "One path for the released hc 0.1.23 API, protocol generation 1. No size_control negotiation, compatibility mode or fallback."
+  - "Use hc methods directly. No SDK, no compatibility layer, no new npm package."
+  - "Roaming uses observe: true with resize_notifications: true. Sit with observe: false at the panel or fullscreen grid. Send RESIZE only for changed seated targets. Never write layout documents."
+  - "Unit tests use an in-process fake hc. Live checks use their own HC_SESSION and scratch XDG folders, never the user's core."
+  - "Aim for 400 to 600 changed non-test lines or fewer per slice. Count additions and deletions. Report unchanged vendored Ghostty separately. Keep large removals mechanical in e01s11 and e01s13."
+success_criteria:
+  - "With no config file, World seats every live agent from the local core and its connected machines."
+  - "Looking at a desk never changes its terminal. Sitting applies the panel grid. Fullscreen and returning to the panel resize it. Standing stops all World resizes and another viewer can reclaim the grid."
+  - "Every kept feature passes its story's verify commands against fake hc, and tools/hc-live.sh passes against a real isolated core."
+  - "No file under companion/, game/, contracts/, tools/ or .github/ imports, fetches or calls Ovis."
+  - "World never writes the herdr-app document or edits existing placement labels. Only hiring in a Herdr room supplies herdr.space at creation. With no other writer, the document version stays unchanged."
+prior_art:
+  - {name: "herdr-core API", url: "https://github.com/herdrdev/herdr-core/blob/master/schema/README.md", verdict: adopt, tag: "[OK]", note: "Preview, generation 1. The API only grows, and a test blocks breaking changes."}
+  - {name: "@ovis/ghostty-wasm", url: "https://github.com/devswha/ovis", verdict: adopt, tag: "[OK]", note: "MIT, self-contained. Copied in with its licence, no fetch."}
+  - {name: "gh CLI", url: "https://cli.github.com", verdict: adopt, tag: "[OK]", note: "Already used on each room's machine."}
+  - {name: "OpenSSH", url: "https://www.openssh.com/", verdict: adopt, tag: "[OK]", note: "Only needed for the optional host override."}
+  - {name: "TypeScript hc client", verdict: build, note: "Use the documented wire format directly in Bun. No extra dependency."}
+references:
+  - https://github.com/herdrdev/herdr-core/blob/v0.1.23/schema/README.md
+  - https://github.com/herdrdev/herdr-core/blob/v0.1.23/schema/hc.openrpc.json
+  - https://github.com/herdrdev/herdr-core/blob/master/schema/hc.openrpc.json
+  - https://github.com/herdrdev/herdr-core/tree/master/docs
+  - "hc 0.1.23: hc schema and hc --skill govern where master differs. See docs/commands.md, machines.md, security.md and templates.md in herdr-core."
+  - https://github.com/herdrdev/herdr-app/blob/master/docs/labels.md
+  - contracts/ipc/v1/README.md
+  - docs/live-desk.md

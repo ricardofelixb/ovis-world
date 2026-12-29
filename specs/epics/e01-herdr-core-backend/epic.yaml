@@ -1,0 +1,119 @@
+id: e01
+title: Use herdr-core as the sole backend of Ovis World
+status: todo
+scope: scope.yaml
+total_bcps: 49
+# Implement in order. The temporary url branch disappears before the first hc-only release.
+stories:
+  - id: e01s01
+    title: Connect to hc and seat live agents
+    bcps: 5
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s01-connect-and-seat-agents.md
+    tasks: e01s01-tasks.yaml
+  - id: e01s02
+    title: Rooms, helpers, resting agents and labels
+    bcps: 3
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s02-rooms-helpers-resting.md
+    tasks: e01s02-tasks.yaml
+  - id: e01s03
+    title: Watch a live terminal without changing it
+    bcps: 3
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s03-watch-a-terminal.md
+    tasks: e01s03-tasks.yaml
+  - id: e01s04
+    title: Sit down and type
+    bcps: 3
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s04-type-at-a-desk.md
+    tasks: e01s04-tasks.yaml
+  - id: e01s05
+    title: Desk previews, finish notices and seen state
+    bcps: 3
+    status: todo
+    risk: P1
+    delta: MODIFIED
+    spec: e01s05-previews-and-seen.md
+    tasks: e01s05-tasks.yaml
+  - id: e01s06
+    title: Hire and dismiss agents
+    bcps: 5
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s06-hire-and-dismiss.md
+    tasks: e01s06-tasks.yaml
+  - id: e01s07
+    title: Dictate and paste images at a desk
+    bcps: 3
+    status: todo
+    risk: P1
+    delta: MODIFIED
+    spec: e01s07-dictate-and-paste.md
+    tasks: e01s07-tasks.yaml
+  - id: e01s08
+    title: Talk, Broadcast and Replay
+    bcps: 5
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s08-talk-broadcast-replay.md
+    tasks: e01s08-tasks.yaml
+  - id: e01s09
+    title: Open files that an agent names
+    bcps: 3
+    status: todo
+    risk: P1
+    delta: MODIFIED
+    spec: e01s09-open-files.md
+    tasks: e01s09-tasks.yaml
+  - id: e01s10
+    title: Read pull requests on the room’s machine
+    bcps: 3
+    status: todo
+    risk: P1
+    delta: MODIFIED
+    spec: e01s10-pull-request-boards.md
+    tasks: e01s10-tasks.yaml
+  - id: e01s11
+    title: Remove Ovis notebooks and their shortcuts
+    bcps: 2
+    status: todo
+    risk: P1
+    delta: REMOVED
+    spec: e01s11-remove-notebooks.md
+    tasks: e01s11-tasks.yaml
+  - id: e01s12
+    title: Show agent quota without a billing poller
+    bcps: 3
+    status: todo
+    risk: P1
+    delta: MODIFIED
+    spec: e01s12-agent-quota.md
+    tasks: e01s12-tasks.yaml
+  - id: e01s13
+    title: Run the companion and test suite without Ovis
+    bcps: 5
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s13-hc-only.md
+    tasks: e01s13-tasks.yaml
+  - id: e01s14
+    title: Build and install World without Ovis sources
+    bcps: 3
+    status: todo
+    risk: P0
+    delta: MODIFIED
+    spec: e01s14-ship-without-ovis.md
+    tasks: e01s14-tasks.yaml

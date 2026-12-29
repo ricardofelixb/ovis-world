@@ -1,0 +1,42 @@
+story_id: e01s04
+title: "Sit down and type"
+spec: e01s04-type-at-a-desk.md
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: "Pass the panel grid on begin, preserving XR grants and validating both dimensions"
+    verify: "bun test --cwd companion test/ipc/schemas.test.ts test/ipc/server.test.ts && tools/godot-test.sh game/tests/cards && tools/godot-test.sh game/tests/xr/reading"
+    risk: P1
+    status: failing
+    allure: {severity: high, categories: [integration]}
+  - id: 2
+    description: "Attach with observe: false at the seat grid, send DATA and changed RESIZE frames, then return to passive watching"
+    verify: "bun test --cwd companion test/hc/terminal.test.ts"
+    risk: P0
+    status: failing
+    allure: {severity: critical, categories: [unit]}
+  - id: 3
+    description: "Move insertTextProblem into encode.ts and add insert"
+    verify: "bun test --cwd companion test/terminal/encode.test.ts test/hc/terminal.test.ts"
+    risk: P1
+    status: failing
+    allure: {severity: high, categories: [unit]}
+  - id: 4
+    description: "Sit, resize, type and stand through the compiled companion and exercise room controls"
+    verify: "tools/integration.sh terminal-focus && tools/integration.sh rooms"
+    risk: P0
+    status: failing
+    allure: {severity: critical, categories: [integration]}
+  - id: 5
+    description: "Check active panel size, fullscreen, release and another viewer on isolated hc"
+    verify: "tools/hc-live.sh type"
+    risk: P0
+    status: failing
+    allure: {severity: critical, categories: [integration]}
+  - id: 6
+    description: "Keep both sides green"
+    verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests/cards && tools/godot-test.sh game/tests/terminal"
+    risk: P1
+    status: failing
+    allure: {severity: high, categories: [unit]}
