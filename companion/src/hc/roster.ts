@@ -42,6 +42,7 @@ const atRest = (word: string) => word === "idle" || word === "done";
 const binding = (pane: string, terminal: Terminal) => `${pane}:${terminal.created_ms}`;
 const now = () => Math.floor(performance.now());
 const lost = (terminal: Terminal) => terminal.state === "live" && terminal.pid == null && !!terminal.reason;
+export const isLiveTerminal = (terminal: Terminal) => terminal.state === "live" && !lost(terminal);
 const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
   || !!terminal.foreground?.argv.some(arg => arg.split(/[\\/]/).at(-1) === "alma-rest.sh");
 
@@ -123,10 +124,11 @@ export class HcRoster {
   }
 
   terminal(machineId: string, paneId: string): Terminal | undefined {
-    if (this.links.get(machineId)?.state !== "connected") return;
-    const address = machineId === this.direct.id ? paneId : `${machineId.replace(/^hc:/, "")}/${paneId}`;
+    const machine = this.hireMachine(machineId);
+    if (!machine) return;
+    const address = machine.on === undefined ? paneId : `${machine.on}/${paneId}`;
     const terminal = this.terminals.get(address);
-    if (terminal?.state === "live" && !lost(terminal)) return terminal;
+    if (terminal && isLiveTerminal(terminal)) return terminal;
   }
 
   terminalFor(agent: Pick<AgentRecord, "machineId" | "paneId" | "terminalId" | "target">): Terminal | undefined {
@@ -166,6 +168,13 @@ export class HcRoster {
 
   hasConnectedMachine(on?: string) {
     return this.links.get(on === undefined ? this.direct.id : this.remoteId(on))?.state === "connected";
+  }
+
+  hireMachine(id: string) {
+    const link = this.links.get(id);
+    if (link?.state !== "connected") return;
+    const on = id === this.direct.id ? undefined : link.name;
+    return { on, name: link.name, spaces: this.documents.get(on)?.spaces };
   }
 
   updateDocument(on: string | undefined, document: RoomDocument) {

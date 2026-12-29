@@ -1,6 +1,6 @@
 import { createHttpTransport, type HttpTransportOptions } from "@ovis/sdk/core";
 import type { Send } from "../../ipc/server";
-import { hireId } from "../hire";
+import { hireId } from "../../ipc/hire";
 
 export type NotesRequest = { type: "notes.list"; id: string }
   | { type: "notes.read"; id: string; path: string }

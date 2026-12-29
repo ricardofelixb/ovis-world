@@ -1,6 +1,6 @@
 import type { Terminal } from "./roster";
 
-const agents = [
+export const agents = [
   { kind: "claude", label: "Claude Code", command: "claude", apps: ["claude", "claude-code"] },
   { kind: "codex", label: "Codex", command: "codex", apps: ["codex"] },
   { kind: "pi", label: "Pi", command: "pi", apps: ["pi"] },

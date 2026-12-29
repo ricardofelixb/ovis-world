@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sanitizeText } from "../model";
 
-type Room = { id: string; name?: string };
+type Room = { id: string; name?: string; folder?: string };
 export type RoomDocument = {
   spaces: ReadonlyMap<string, Room>;
   tabs: ReadonlyMap<string, Room>;
@@ -31,7 +31,7 @@ export function readRooms(value: unknown): RoomDocument {
     const space = record(valueOfSpace);
     const id = idOf(space?.id);
     if (!id || spaces.has(id) || !Array.isArray(space?.tabs)) continue;
-    const room = { id, name: displayName(space.name) };
+    const room = { id, name: displayName(space.name), folder: idOf(space.folder) };
     spaces.set(id, room);
     for (const valueOfTab of space.tabs as unknown[]) {
       const tab = record(valueOfTab);

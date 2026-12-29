@@ -5,7 +5,7 @@ import { createHostClient } from "@ovis/sdk/host";
 import type { Send } from "../ipc/server";
 import { sanitizeText, type WorldModel } from "../model";
 import { pullPages } from "./extensions/github";
-import { hireId } from "./hire";
+import { hireId } from "../ipc/hire";
 import { githubUrl, pageDetails, viewDetails } from "./pull-details";
 
 interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string; page?: number }[]; paused: boolean; ahead?: string[] }

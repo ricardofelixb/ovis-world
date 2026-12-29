@@ -21,11 +21,12 @@ async function setup() {
   const hc = await fakeHc({ onCall({ id, method, params }, peer) {
     const p = params as { on?: string; argv: string[]; terminal: string };
     if (method === "machine.exec") {
-      const listing = p.argv.at(-1) === folder.cwd;
+      const path = p.argv[4] ?? "";
+      const listing = p.argv.length === 5;
       if (!p.on) return true; // The catalog must not wait indefinitely for this machine.
-      const output = listing && !p.argv.includes("pi")
+      const output = listing
         ? [folder.cwd, "/home/user", "/home/user", ...Array.from({ length: 501 }, (_, n) => `sub${n}`), ""].join("\0")
-        : `${listing ? folder.cwd + "\0" : ""}${state.installed ? "codex\0pi\0" : "pi\0"}`;
+        : `${path ? path + "\0" : ""}${state.installed ? "codex\0pi\0" : "pi\0"}`;
       peer.write(rpc(id, exec(output, state.folderError ? 1 : 0)));
     } else if (method === "terminal.run") {
       if (state.run === "lost") peer.destroy();
@@ -55,7 +56,7 @@ async function setup() {
 
 test("catalog probes connected machines, retains responders, and browses with one bounded exec", () => fixture(async f => {
   const catalog = await f.offered();
-  expect(catalog).toEqual([{ id: "remote", name: "remote", workspaces: [{ id: "lab", name: "Lab" }],
+  expect(catalog).toEqual([{ id: "remote", name: "remote", workspaces: [{ id: "lab", name: "Lab" }, { id: roomOf(lead("remote/t1")).id, name: "fallback" }],
     agents: [{ kind: "codex", label: "Codex" }, { kind: "pi", label: "Pi" }] }]);
   const count = f.calls("machine.exec").length;
   const query = { machine_id: "remote", path: folder.cwd };

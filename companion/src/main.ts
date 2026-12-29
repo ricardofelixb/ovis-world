@@ -10,9 +10,12 @@ import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { seenFinishBody, seenFinishKey } from "./model/status";
 import { discover } from "./ovis/discovery";
 import { discoverHc } from "./hc/discovery";
+import { hcHire } from "./hc/hire";
 import { hcPreviews } from "./hc/preview";
 import { hcDesk, type HcTerminals } from "./hc/terminal";
 import { ovisDesk } from "./ovis/desk";
+import { ovisDismiss } from "./ovis/dismiss";
+import { ovisHire } from "./ovis/hire";
 import { worldSettings } from "./platform/config";
 import { hcTarget } from "./platform/hc";
 import { deskActivity } from "./ovis/activity";
@@ -65,7 +68,8 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     ovisPreview && ovisPreview.notify(key);
     card?.notify(key, kind);
   }, () => card?.speechWatch());
-  hire = hireDesk(config, send, signal, () => world);
+  const hcAgents = !useOvis ? hcHire(() => hc, () => world) : null;
+  hire = hireDesk(config ? ovisHire(config, () => world) : hcAgents, send, signal);
   notes = notebook(config, send, signal);
   usage = usageReader(config, send, signal);
   if (config) pulls = pullBoards(config, send, signal, () => world);
@@ -95,7 +99,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
       || seenFinishKey(request) !== seenFinishKey(finish) || !hc.roster.terminalFor(agent)) return;
     publish({ kind: "seen", at: Math.floor(performance.now()), finishes: [finish] });
   };
-  dismiss = dismissAgent(config, send, signal, () => world, publish);
+  dismiss = dismissAgent(config ? ovisDismiss(config) : hcAgents?.dismiss ?? null, send, signal, () => world, publish);
   const sample = voicePreview(engine, signal, send, binary);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
     ovisPreview ? ovisPreview.shared : undefined, () => activity?.());

@@ -2,7 +2,7 @@ import { syntheticWorkspace } from "./extensions/fork";
 import type { AgentKind } from "@ovis/protocol/agents";
 import type { DirectoryListing } from "@ovis/protocol/directories";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
-import { firstMessageFault, hasNoControlCharacters } from "@ovis/protocol/launch-rules";
+import { hasNoControlCharacters } from "@ovis/protocol/launch-rules";
 import type { TabCreated } from "@ovis/protocol/workspace-lifecycle";
 import { drivenHere, machinePath, type Machine, type MachineRoster } from "@ovis/protocol/machines";
 import { SUPPORTED_AGENT_KINDS } from "@ovis/protocol/supported-agents";
@@ -10,9 +10,17 @@ import { createNativeClient, isOvisError, type OvisTransport } from "@ovis/sdk/c
 import { requestJson } from "@ovis/sdk/transport";
 import type { WorldModel } from "../model";
 import { canDrive } from "./send";
+import { createHttpTransport, type HttpTransportOptions } from "./sdk";
+import { emptyDirs, hireId, validPath, type DirectoryQuery, type HireBackend, type HireMachine, type Selection, type WorkspaceSelection } from "../ipc/hire";
 
-export function hireId(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
+export function ovisHire(config: HttpTransportOptions, world: () => WorldModel): HireBackend {
+  const transport = createHttpTransport(config);
+  return {
+    catalog: signal => hireCatalog(transport, world, signal),
+    directories: (signal, offered, query) => hireDirectories(transport, world, signal, offered, query),
+    hire: (signal, offered, query) => "workspace_id" in query ? createHire(transport, world, signal, offered, query)
+      : createWorkspaceHire(transport, world, signal, offered, query),
+  };
 }
 
 export function displayName(value: string, fallback: string, workspaceId?: string) {
@@ -46,27 +54,6 @@ async function choices(transport: OvisTransport, machine: Machine, signal: Abort
   };
 }
 
-export type HireMachine = Awaited<ReturnType<typeof choices>>;
-export type Selection = { machine_id: string; workspace_id: string; kind: string; first_message?: string };
-export type DirectoryQuery = { machine_id: string; path?: string };
-export type WorkspaceSelection = { machine_id: string; cwd: string; label?: string; kind: string; first_message?: string };
-
-const MAX_PATH_CHARS = 4096;
-
-function validPath(value: unknown, allowEmpty = false): value is string {
-  return typeof value === "string" && value.length <= MAX_PATH_CHARS && hasNoControlCharacters(value) &&
-    (allowEmpty || value.trim().length > 0);
-}
-
-function validLabel(value: unknown): boolean {
-  return value === undefined || (typeof value === "string" && value.trim().length > 0 &&
-    value.length <= MAX_LABEL_CHARS && hasNoControlCharacters(value));
-}
-
-function emptyDirs(error: "denied" | "unavailable" | "not_found") {
-  return { path: "", parent: null as string | null, home: "", directories: [] as string[], truncated: false, error };
-}
-
 async function driveMachines(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal) {
   try {
     if (!await canDrive(transport, signal)) return { machines: [], error: "denied" };
@@ -78,7 +65,7 @@ async function driveMachines(transport: OvisTransport, world: () => WorldModel, 
   }
 }
 
-export async function hireCatalog(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal, target?: string) {
+async function hireCatalog(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal, target?: string) {
   const roster = await driveMachines(transport, world, signal);
   const eligible = roster.machines.filter(m => !target || m.id === target);
   const results = await Promise.all(eligible.map(m => choices(transport, m, signal).catch(() => null)));
@@ -103,9 +90,8 @@ function createError(error: unknown, unknown: { status: string; message_state?: 
   return unknown;
 }
 
-export async function hireDirectories(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
+async function hireDirectories(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
   offered: HireMachine[], { machine_id, path }: DirectoryQuery) {
-  if (!hireId(machine_id) || (path !== undefined && !validPath(path, true))) return emptyDirs("denied");
   const selected = offered.find(m => m.id === machine_id);
   if (!selected || !live(world(), machine_id)) return emptyDirs("unavailable");
 
@@ -138,11 +124,8 @@ export async function hireDirectories(transport: OvisTransport, world: () => Wor
   }
 }
 
-export async function createHire(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
+async function createHire(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
   offered: HireMachine[], { machine_id, workspace_id, kind, first_message }: Selection) {
-  if (!hireId(machine_id) || !hireId(workspace_id) || !hireId(kind) || first_message === null || firstMessageFault(first_message, true)) {
-    return { status: "denied" };
-  }
   const selected = offered.find(m => m.id === machine_id);
   const workspace = selected?.workspaces.find(w => w.id === workspace_id);
   const agent = selected?.agents.find(a => a.kind === kind);
@@ -172,12 +155,8 @@ export async function createHire(transport: OvisTransport, world: () => WorldMod
   }
 }
 
-export async function createWorkspaceHire(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
-  offered: HireMachine[], { machine_id, cwd, label, kind, first_message }: WorkspaceSelection) {
-  if (!hireId(machine_id) || !validPath(cwd, false) || !validLabel(label) || !hireId(kind) ||
-      first_message === null || firstMessageFault(first_message, true)) {
-    return { status: "denied" };
-  }
+async function createWorkspaceHire(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,
+  offered: HireMachine[], { machine_id, cwd, kind, first_message }: WorkspaceSelection) {
   const selected = offered.find(m => m.id === machine_id);
   const agent = selected?.agents.find(a => a.kind === kind);
   if (!selected || !agent || !live(world(), machine_id)) return { status: "unavailable" };
@@ -198,7 +177,6 @@ export async function createWorkspaceHire(transport: OvisTransport, world: () =>
     const client = createNativeClient({ transport }, machine_id);
     const created = await client.workspaces.create({
       cwd,
-      ...(label !== undefined && { label }),
       agent: { kind },
       ...(first_message && { first_message }),
       signal,

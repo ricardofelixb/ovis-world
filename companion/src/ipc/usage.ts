@@ -1,4 +1,4 @@
-import { hireId } from "../ovis/hire";
+import { hireId } from "./hire";
 import { createHttpTransport, type HttpTransportOptions } from "../ovis/sdk";
 import { readUsage, type UsageRead } from "../ovis/usage";
 import type { Send } from "./server";
