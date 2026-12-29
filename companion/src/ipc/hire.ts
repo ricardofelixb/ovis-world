@@ -1,4 +1,3 @@
-import { firstMessageFault, hasNoControlCharacters } from "@ovis/protocol/launch-rules";
 import type { Send } from "./server";
 
 export type HireMachine = { id: string; name: string; workspaces: { id: string; name: string }[]; agents: { kind: string; label: string }[] };
@@ -16,12 +15,14 @@ export type HireBackend = {
 
 export const hireId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
 export function validPath(value: unknown, allowEmpty = false): value is string {
-  return typeof value === "string" && value.length <= 4096 && hasNoControlCharacters(value) && (allowEmpty || value.trim().length > 0);
+  return typeof value === "string" && value.length <= 4096 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && (allowEmpty || value.trim().length > 0);
 }
+const validMessage = (value: unknown) => value === undefined || (typeof value === "string" && value.length <= 20_000 &&
+  value.trim() !== "" && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value));
 export const validDirectory = ({ machine_id, path }: DirectoryQuery) => hireId(machine_id) && (path === undefined || validPath(path, true));
 export const validSelection = (request: Selection | WorkspaceSelection) => hireId(request.machine_id) && hireId(request.kind)
   && ("workspace_id" in request ? hireId(request.workspace_id) : validPath(request.cwd))
-  && request.first_message !== null && !firstMessageFault(request.first_message, true);
+  && validMessage(request.first_message);
 
 export type HireRequest =
   | { type: "hire.options"; id: string }
