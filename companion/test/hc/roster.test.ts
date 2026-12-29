@@ -48,6 +48,14 @@ test("keeps native addresses distinct, publishes path-free rows and no unmigrate
   expect(events.at(-1)).toMatchObject({ kind: "roster", machine: { id: "rohan" } });
 });
 
+test("turn events update the finish without changing the terminal lifecycle", () => {
+  const { roster, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t7")] }, []);
+  roster.apply(event(1, "turn", "t7", { turn: 4, state: "done" }));
+  expect(roster.terminal("local", "t7")?.state).toBe("live");
+  expect(world().agents["conv:local:t7"]).toMatchObject({ freshness: "live", finish: { id: 4 } });
+});
+
 test("replaces on missed and repeated created; ignores stale sequence values", () => {
   const { roster, events, world } = setup();
   roster.start({ seq: 10, terminals: [agent("t1")] }, []);
