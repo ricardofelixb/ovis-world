@@ -6,6 +6,10 @@ import { testProfile } from "../profile";
 import { fakeHc, frame, line, rpc } from "../fake-hc";
 import { startFakeOvis } from "../fake-ovis";
 import { until } from "../voice/fake-engine";
+import type { Patch, WorldModel } from "../../src/model";
+
+type Wire = { type: "welcome" | "heartbeat" } | { type: "link.state"; state: string }
+  | ({ type: "world.snapshot" } & WorldModel) | ({ type: "world.patch" } & Patch);
 
 async function world(root: string, env: NodeJS.ProcessEnv = {}) {
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
@@ -14,12 +18,12 @@ async function world(root: string, env: NodeJS.ProcessEnv = {}) {
   const { value } = await child.stdout.getReader().read();
   const [, , port, token] = new TextDecoder().decode(value).trim().split(" ");
   const ws = new WebSocket(`ws://127.0.0.1:${port}`);
-  const frames: Record<string, any>[] = [];
+  const frames: Wire[] = [];
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
   ws.onopen = () => send("hello", { token, protocol: "ovis-world-ipc", major: 1, minor: 0, game_version: "test" });
   ws.onmessage = ({ data }) => {
     if (typeof data !== "string") return;
-    const message = JSON.parse(data);
+    const message: Wire = JSON.parse(data);
     if (message.type === "heartbeat") send("heartbeat");
     frames.push(message);
   };
@@ -59,7 +63,7 @@ test("no config: waits for a private core, streams patches and starts over on re
     expect(client.frames[0]?.type).toBe("welcome");
     const joined = () => client.frames.findLast(f => f.type === "world.snapshot");
     const key = "conv:local:t7";
-    expect(Object.keys(joined()?.agents)).toEqual([key, "conv:rohan:t7"]);
+    expect(Object.keys(joined()?.agents ?? {})).toEqual([key, "conv:rohan:t7"]);
     expect(JSON.stringify(joined())).not.toContain("/private/");
     expect(hc.calls.map(c => c.method)).toEqual(["hello", "events.subscribe", "machine.list"]);
     expect(hc.calls[1]?.params).toEqual({});
@@ -69,7 +73,7 @@ test("no config: waits for a private core, streams patches and starts over on re
     const heartbeat = line(notice("heartbeat", { seq: 21 }));
     for (const peer of hc.peers) peer.write(Buffer.concat([frame(1, 0, working.subarray(0, 13)),
       frame(1, 0, Buffer.concat([working.subarray(13), heartbeat]))]));
-    await until(() => patch()?.ops.some((op: any) => op.value?.attention === "working"));
+    await until(() => patch()?.ops.some(op => op.key === key && op.op === "put" && op.value.attention === "working"));
     expect(performance.now() - start).toBeLessThan(100);
     hc.notify(notice("missed", { seq: 25, terminals: [t7] }));
     hc.notify(update(25, "finished", "t7", {}));
@@ -77,13 +81,44 @@ test("no config: waits for a private core, streams patches and starts over on re
     expect(joined()?.agents[key]).toBeDefined();
     for (const peer of hc.peers) peer.destroy();
     await until(() => client.state() === "reconnecting");
-    expect(patch()?.ops.find((op: any) => op.key === key)?.value.freshness).toBe("stale");
+    const dimmed = patch()?.ops.find(op => op.key === key);
+    expect(dimmed?.op === "put" && dimmed.value.freshness).toBe("stale");
     await until(() => client.state() === "connected");
     expect(joined()?.agents[key]?.terminalId).toBe("t7:500");
     hc.notify(update(1, "finished", "t7", {}));
-    await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some((op: any) => op.key === key && op.op === "remove")));
+    await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some(op => op.key === key && op.op === "remove")));
   } finally { await hc.close(); }
 }, 10000);
+
+test("a delayed machine poll cannot undo a remote line loss", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-machines-"));
+  const stalePoll = Promise.withResolvers<() => void>();
+  let lists = 0;
+  const hc = await fakeHc({ terminals: [terminal("rohan/t7", "pi")], onCall({ id, method }, peer) {
+    if (method !== "machine.list") return;
+    const answer = (state: string) => peer.write(rpc(id, { machines: [{ name: "rohan", state }] }));
+    if (++lists === 2) stalePoll.resolve(() => { answer("connected"); });
+    else answer(lists === 1 ? "connected" : "unreachable");
+    return true;
+  } });
+  try {
+    await using client = await world(dir.path, { HC_SOCKET: hc.path });
+    await until(() => client.state() === "connected");
+    const replyToPoll = await stalePoll.promise;
+    hc.notify(update(1, "removed", "rohan/t7", {}));
+    await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some(op =>
+      op.key === "conv:rohan:t7" && op.op === "put" && op.value.freshness === "stale")));
+    expect(lists).toBe(3);
+    const mark = client.frames.length;
+    replyToPoll();
+    hc.notify(update(2, "removed", "rohan/t9", {}));
+    // The second removal queues behind its machine read before this creation.
+    hc.notify(update(3, "created", "t9", terminal("t9", "claude")));
+    await until(() => client.frames.slice(mark).some(f => f.type === "world.patch" && f.ops.some(op => op.key === "conv:local:t9")));
+    expect(client.frames.slice(mark).filter(f => f.type === "world.patch").flatMap(f => f.ops).map(op => op.key))
+      .not.toContain("conv:rohan:t7");
+  } finally { await hc.close(); }
+}, 9000);
 
 test.skipIf(process.platform === "win32")("SSH uses literal args and neither failed SSH nor invalid config opens local hc", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-ssh-"));
