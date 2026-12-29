@@ -4,7 +4,7 @@ import {
 } from "../../src/model";
 import { machine, row } from "./roster";
 
-const key = "conv:local:orbit";
+const key = "conv:local:p1";
 
 function world(fields: Partial<RosterRow>) {
   return reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row(fields)])] }).model;
@@ -25,57 +25,6 @@ test("roster snippets sanitize ANSI, control characters and cap length to 160 ch
   expect(exact.snippet).toBe("x".repeat(160));
 });
 
-test("pane-status frames update or clear snippet from plan without disturbing unrelated frames", () => {
-  const start = world({ status: "working", snippet: "Starting build" });
-  const event = { kind: "frame", machineId: "local", at: 1 } as const;
-
-  const unchanged = reduce(start, { ...event, frame: { type: "pane-status", pane_id: "p1", agent_status: "working" } });
-  expect(unchanged.model.agents[key]?.snippet).toBe("Starting build");
-  expect(unchanged.patch.ops).toEqual([]);
-
-  const withPlan = reduce(start, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "working",
-      plan: { done: 2, total: 5, current: " \x1b[36mRefactor\nidle card\u202e " },
-    },
-  });
-  expect(withPlan.model.agents[key]?.snippet).toBe("2/5 · Refactor idle card");
-  expect(withPlan.patch.ops.length).toBe(1);
-
-  const samePlan = reduce(withPlan.model, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "working",
-      plan: { done: 2, total: 5, current: "Refactor idle card" },
-    },
-  });
-  expect(samePlan.patch.ops).toEqual([]);
-
-  const countOnly = reduce(withPlan.model, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "done",
-      plan: { done: 5, total: 5, current: null },
-    },
-  });
-  expect(countOnly.model.agents[key]?.snippet).toBe("5/5 steps");
-  expect(countOnly.model.agents[key]?.attention).toBe("done");
-
-  const cleared = reduce(countOnly.model, {
-    ...event,
-    frame: { type: "pane-status", pane_id: "p1", agent_status: "done", plan: null },
-  });
-  expect(cleared.model.agents[key]).not.toHaveProperty("snippet");
-  expect(cleared.patch.ops.length).toBe(1);
-});
-
 test("unavailable clears snippet on drop, offline machine, and away agents", () => {
   const start = world({ status: "working", snippet: "Sensitive live step" });
   expect(start.agents[key]?.snippet).toBe("Sensitive live step");
@@ -89,14 +38,6 @@ test("unavailable clears snippet on drop, offline machine, and away agents", () 
   expect(away.model.agents[key]?.freshness).toBe("away");
   expect(away.model.agents[key]).not.toHaveProperty("snippet");
   expect(JSON.stringify(away)).not.toContain("Sensitive live step");
-
-  const ignoredFrame = reduce(away.model, {
-    kind: "frame",
-    at: 2,
-    machineId: "local",
-    frame: { type: "pane-status", pane_id: "p1", agent_status: "working", plan: { done: 1, total: 2, current: "Leaked" } },
-  });
-  expect(ignoredFrame.model.agents[key]).not.toHaveProperty("snippet");
 
   const offline = reduce(start, { kind: "roster", at: 1, machine: { ...machine([]), state: "disconnected" } });
   expect(offline.model.agents[key]?.freshness).toBe("stale");
@@ -190,74 +131,9 @@ test("paneSnippet falls back to terminal_title_stripped or terminal_title only w
   }
 });
 
-test("pane-status updates and clears plan, contextPercent and backgroundTasks without spurious patches", () => {
-  const start = world({
-    status: "working",
-    plan: { done: 1, total: 4, current: "Init" },
-    contextPercent: 25,
-    backgroundTasks: 1,
-  });
-  const event = { kind: "frame", machineId: "local", at: 1 } as const;
-
-  const sameCtx = reduce(start, {
-    ...event,
-    frame: { type: "pane-status", pane_id: "p1", agent_status: "working", context: { used: 50000, window: 200000 } },
-  });
-  expect(sameCtx.patch.ops).toEqual([]);
-
-  const updated = reduce(start, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "working",
-      plan: { done: 3, total: 4, current: "Verify card" },
-      context: { used: 140000, window: 200000 },
-      background_tasks: 2,
-    },
-  });
-  expect(updated.model.agents[key]).toMatchObject({
-    plan: { done: 3, total: 4, current: "Verify card" },
-    snippet: "3/4 · Verify card",
-    contextPercent: 70,
-    backgroundTasks: 2,
-  });
-  expect(updated.patch.ops.length).toBe(1);
-
-  const repeat = reduce(updated.model, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "working",
-      plan: { done: 3, total: 4, current: "Verify card" },
-      context: { used: 140000, window: 200000 },
-      background_tasks: 2,
-    },
-  });
-  expect(repeat.patch.ops).toEqual([]);
-
-  const cleared = reduce(updated.model, {
-    ...event,
-    frame: {
-      type: "pane-status",
-      pane_id: "p1",
-      agent_status: "done",
-      plan: null,
-      context: null,
-      background_tasks: 0,
-    },
-  });
-  expect(cleared.model.agents[key]).not.toHaveProperty("plan");
-  expect(cleared.model.agents[key]).not.toHaveProperty("snippet");
-  expect(cleared.model.agents[key]).not.toHaveProperty("contextPercent");
-  expect(cleared.model.agents[key]).not.toHaveProperty("backgroundTasks");
-});
-
 test("quota updates and clears in patches without changing another agent or creating a finish", () => {
   const first = row({ quota: "1h", effort: "high" });
-  const second = row({ paneId: "p2", terminalId: "term-p2", conversationId: "luna",
-    target: { machineId: "local", paneId: "p2", binding: "opaque-2" }, quota: "2h" });
+  const second = row({ paneId: "p2", terminalId: "term-p2", quota: "2h" });
   const snapshot = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([first, second])] }).model;
   const update = (from: typeof snapshot, quota?: string) => reduce(from, {
     kind: "roster", at: 1, machine: machine([row({ quota, effort: "high" }), second]),
@@ -267,7 +143,7 @@ test("quota updates and clears in patches without changing another agent or crea
   const cleared = update(changed.model);
   expect(cleared.model.agents[key]).not.toHaveProperty("quota");
   for (const { model, patch } of [changed, cleared]) {
-    expect(model.agents["conv:local:luna"]).toEqual(snapshot.agents["conv:local:luna"]!);
+    expect(model.agents["conv:local:p2"]).toEqual(snapshot.agents["conv:local:p2"]!);
     const updated = model.agents[key]!;
     expect(updated.finish).toBeNull();
     expect(patch.ops.find(op => op.collection === "agents" && op.key === key)).toEqual({

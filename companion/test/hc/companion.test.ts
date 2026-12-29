@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testProfile } from "../profile";
 import { fakeHc, frame, line, rpc } from "../fake-hc";
-import { startFakeOvis } from "../fake-ovis";
 import { until } from "../voice/fake-engine";
+import { voiceHc } from "../voice/hc-fixture";
 import type { Patch, WorldModel } from "../../src/model";
 
 type Wire = { type: "welcome" | "heartbeat" } | { type: "link.state"; state: string }
   | ({ type: "world.snapshot" } & WorldModel) | ({ type: "world.patch" } & Patch)
   | { type: "terminal.state"; ready: boolean; input_id: string }
-  | { type: "image.end"; clip_id: number; error: string };
+  | { type: "image.end" | "voice.end"; clip_id: number; error: string };
 
 async function world(root: string, env: NodeJS.ProcessEnv = {}) {
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
@@ -205,15 +205,42 @@ process.stdin.pipe(peer); peer.pipe(process.stdout);
   } finally { await local.close(); await remote.close(); }
 }, 10000);
 
-test("an Ovis URL keeps Ovis in charge, even with an SSH setting", async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-ovis-"));
-  const hc = await fakeHc();
-  const ovis = await startFakeOvis("night-shift");
+test.skipIf(process.platform === "win32")("legacy host settings cannot send a recording or credentials over HTTP", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-legacy-"));
+  const prompt = "Chart the southern sky";
+  const hc = await voiceHc(dir.path, { prompt, answer: "Done." });
+  let requests = 0;
+  const sentinel = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() {
+    requests++;
+    return new Response("unexpected HTTP request", { status: 500 });
+  } });
   try {
-    await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url, ssh: "-invalid" }));
-    await using client = await world(dir.path, { HC_SOCKET: hc.path });
-    await until(() => client.state() === "connected");
-    expect(client.frames.findLast(f => f.type === "world.snapshot")?.agents["conv:local:solar"]).toBeDefined();
-    expect(hc.calls).toEqual([]);
-  } finally { await hc.close(); await ovis.close(); }
+    await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({
+      url: sentinel.url.href, token_env: "OVIS_TOKEN", transcribe_via: "vps",
+    }));
+    await using client = await world(dir.path, { ...hc.env, OVIS_TOKEN: "sentinel-token" });
+    await until(() => client.state() === "connected" || requests > 0);
+    expect(requests).toBe(0);
+    const agent_key = "conv:local:p1";
+    client.send("focus.set", { agent_key });
+    client.send("terminal.begin", { agent_key, cols: 80, rows: 24 });
+    const grant = () => client.frames.findLast(f => f.type === "terminal.state" && f.ready);
+    await until(grant);
+    const input = grant();
+    if (input?.type !== "terminal.state") throw new Error("Missing input grant");
+    client.send("voice.begin", { agent_key, clip_id: 1, input_id: input.input_id });
+    const wav = await Bun.file(join(import.meta.dir, "../voice/ready.wav")).bytes();
+    const packet = Buffer.alloc(16 + wav.length);
+    packet.writeUInt32LE(1);
+    packet.writeUInt32LE(1, 4);
+    packet.writeUInt32LE(1, 12);
+    packet.set(wav, 16);
+    client.binary(packet);
+    const receipt = () => client.frames.find(f => f.type === "voice.end");
+    await until(receipt);
+    expect(receipt()).toMatchObject({ clip_id: 1, error: "" });
+    expect(await hc.transcribed()).toBeTrue();
+    expect(hc.controls.filter(f => f.kind === 0).map(f => f.payload.toString())).toEqual([prompt]);
+    expect(requests).toBe(0);
+  } finally { await sentinel.stop(true); await hc.close(); }
 });

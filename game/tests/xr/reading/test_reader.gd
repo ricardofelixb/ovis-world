@@ -364,7 +364,7 @@ func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() ->
 	reader.enlarge(false)
 	check(not panel.visible and reader.validate(), "return to monitor")
 	reader.enlarge(true)
-	office.peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "next_agent_key":"a"})
+	office.peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "message":"Terminal changed"})
 	check(not panel.visible and not panel.material_override and surface.material_override == idle, "same-key replacement blanks immediately")
 	check(_events() == ["a", "terminal.scroll", "terminal.scroll", "terminal.scroll", null],
 		"only overflow and follow, no resize, click, grant or input")

@@ -1,4 +1,4 @@
-import type { AgentRecord, OvisEvent, WorldModel } from "../model";
+import type { AgentRecord, WorldEvent, WorldModel } from "../model";
 import { hireId } from "./hire";
 import type { Send } from "./server";
 
@@ -21,8 +21,8 @@ function liveLead(world: WorldModel, msg: DismissRequest, expected?: AgentRecord
   return agent;
 }
 
-export function dismissAgent(backend: DismissBackend | null, send: Send, owner: AbortSignal,
-  world: () => WorldModel, publish: (event: OvisEvent) => void) {
+export function dismissAgent(backend: DismissBackend, send: Send, owner: AbortSignal,
+  world: () => WorldModel, publish: (event: WorldEvent) => void) {
   const seen = new Set<string>();
   let busy = false;
 
@@ -30,7 +30,7 @@ export function dismissAgent(backend: DismissBackend | null, send: Send, owner: 
     const { id } = msg;
     if (!hireId(id) || owner.aborted || seen.has(id)) return;
     // Never evict a replay guard while its authenticated link is alive.
-    const unavailable = !backend || busy || seen.size >= 4096;
+    const unavailable = busy || seen.size >= 4096;
     if (seen.size < 4096) seen.add(id);
     if (unavailable) return send({ type: "agent.dismiss.result", id, status: "unavailable" });
     if (!Object.keys(msg).every(key => fields.has(key)) || !hireId(msg.machine_id)
@@ -46,7 +46,7 @@ export function dismissAgent(backend: DismissBackend | null, send: Send, owner: 
     try {
       const status = await backend(signal, agent, () => !!liveLead(world(), msg, agent));
       if (status === "closed") publish({ kind: "dismiss", at: Math.floor(performance.now()), key: agent.key,
-        machineId: agent.machineId, paneId: agent.paneId, terminalId: agent.terminalId });
+        machineId: agent.machineId, paneId: agent.paneId, terminalId: agent.terminalId, closed: true });
       reply(status);
     } finally {
       busy = false;

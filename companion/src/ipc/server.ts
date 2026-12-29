@@ -1,7 +1,7 @@
 import type { DismissRequest } from "./dismiss";
 import type { HireRequest } from "./hire";
 import type { FileRequest } from "./files";
-import type { PreviewRequest } from "../ovis/preview";
+import type { PreviewRequest } from "../hc/preview";
 import type { PullsRequest } from "./pulls";
 import type { VoicesRequest } from "./voices";
 import { validTerminalGrid, type TerminalAction } from "../terminal/input";
@@ -26,18 +26,27 @@ const pngMagic = Buffer.from("89504e470d0a1a0a", "hex");
 const MAX_VOICE_CLIP_BYTES = 60 + 300 * 32000;
 const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffffff;
 
-export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
-  focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
-  action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void, dismiss?: (msg: DismissRequest) => void,
-  preview?: (msg: PreviewRequest) => void, pulls?: (msg: PullsRequest) => void,
-  voices?: (msg: VoicesRequest) => void, files?: (msg: FileRequest) => void) {
+type Routes = {
+  snapshot(): void;
+  focus?(agentKey: string | null): void;
+  seen?(agentKey: string, finish: unknown): void;
+  action?(msg: DeskAction): void;
+  hire?(msg: HireRequest): void;
+  dismiss?(msg: DismissRequest): void;
+  preview?(msg: PreviewRequest): void;
+  pulls?(msg: PullsRequest): void;
+  voices?(msg: VoicesRequest): void;
+  files?(msg: FileRequest): void;
+};
+
+export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => Routes) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
-  const host = new AbortController();
+  const owner = new AbortController();
   const done = Promise.withResolvers<Exit>();
   const pressure = { queued: 0, dropped: 0 };
   let game: ServerWebSocket<unknown> | undefined;
-  let resync: () => void;
+  let routes: Routes | undefined;
   let lastBeat = 0;
   let claimed = false;
   // The first start on a PC compiles shaders for several seconds before the game says hello.
@@ -51,7 +60,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
   function finish(reason: Exit) {
     clearInterval(clock);
     clearTimeout(deadline);
-    host.abort();
+    owner.abort();
     void server.stop(true);
     done.resolve(reason);
   }
@@ -81,16 +90,16 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
       message(ws, raw) {
         if (ws.readyState !== WebSocket.OPEN) return;
         if (typeof raw !== "string") {
-          if (ws !== game || !resync || raw.length < 24 || raw.readUInt32LE(0) !== 1 || raw.readUInt32LE(8) !== 0) return ws.close(1003);
+          if (ws !== game || !routes || raw.length < 24 || raw.readUInt32LE(0) !== 1 || raw.readUInt32LE(8) !== 0) return ws.close(1003);
           if (raw.readUInt32LE(12) === 4) {
             if (raw.length > 16 * 1024 * 1024 + 16 || !raw.subarray(16, 24).equals(pngMagic)) return ws.close(1003);
-            return action?.({ type: "image.paste", id: raw.readUInt32LE(4), png: raw.subarray(16) });
+            return routes.action?.({ type: "image.paste", id: raw.readUInt32LE(4), png: raw.subarray(16) });
           }
           if (raw.length < 62 || raw.length > MAX_VOICE_CLIP_BYTES || raw.length % 2 || raw.readUInt32LE(12) !== 1 ||
             raw.toString("ascii", 16, 20) !== "RIFF" || raw.readUInt32LE(20) !== raw.length - 24 ||
             raw.toString("ascii", 24, 32) !== "WAVEfmt " || raw.readUInt32LE(40) !== 16000 ||
             raw.readUInt16LE(38) !== 1 || raw.readUInt16LE(50) !== 16 || raw.readUInt32LE(56) !== raw.length - 60) return ws.close(1003);
-          action?.({ type: "voice.clip", id: raw.readUInt32LE(4), wav: raw.subarray(16) });
+          routes.action?.({ type: "voice.clip", id: raw.readUInt32LE(4), wav: raw.subarray(16) });
           return;
         }
         let msg;
@@ -107,26 +116,26 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           clearTimeout(deadline);
           lastBeat = performance.now();
           send({ type: "welcome", protocol: "ovis-world-ipc", major: 1, minor: 0 });
-          resync = open(send, host.signal, () => ws.getBufferedAmount() > 0, write);
+          routes = open(send, owner.signal, () => ws.getBufferedAmount() > 0, write);
           return;
         }
-        if (msg?.v !== 1) return ws.close(1008);
+        if (!routes || msg?.v !== 1) return ws.close(1008);
         switch (msg.type) {
           case "heartbeat":
             lastBeat = performance.now();
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
-          case "world.resync": resync(); break;
-          case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
-          case "desk.preview.read": preview?.(msg); break;
-          case "agent.dismiss": dismiss?.(msg); break;
-          case "prs.watch": case "prs.open": case "prs.close": pulls?.(msg); break;
+          case "world.resync": routes.snapshot(); break;
+          case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": routes.hire?.(msg); break;
+          case "desk.preview.read": routes.preview?.(msg); break;
+          case "agent.dismiss": routes.dismiss?.(msg); break;
+          case "prs.watch": case "prs.open": case "prs.close": routes.pulls?.(msg); break;
           case "file.open": case "file.read": case "file.close":
-            if (clipId(msg.stream_id) && (msg.type !== "file.open" || (focused && focused === msg.agent_key))) files?.(msg);
+            if (clipId(msg.stream_id) && (msg.type !== "file.open" || (focused && focused === msg.agent_key))) routes.files?.(msg);
             break;
           case "talk.begin":
             if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
-              /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
+              /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) routes.action?.(msg);
             break;
           case "broadcast.begin": {
             if (focused || Object.keys(msg).length !== 4 || !clipId(msg.clip_id) ||
@@ -140,29 +149,29 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
               seenKeys.add(entry.agent_key);
               return true;
             });
-            if (ok) action?.(msg);
+            if (ok) routes.action?.(msg);
             break;
           }
           case "broadcast.drop":
             if (!focused && Object.keys(msg).length === 4 && clipId(msg.clip_id) &&
-              typeof msg.agent_key === "string" && msg.agent_key.length > 0) action?.(msg);
+              typeof msg.agent_key === "string" && msg.agent_key.length > 0) routes.action?.(msg);
             break;
-          case "voice.cancel": action?.(msg); break;
-          case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
+          case "voice.cancel": routes.action?.(msg); break;
+          case "image.cancel": if (clipId(msg.clip_id)) routes.action?.(msg); break;
           case "voices.install": case "voices.cancel": case "voices.remove":
-            if (Object.keys(msg).length === 2) voices?.(msg);
+            if (Object.keys(msg).length === 2) routes.voices?.(msg);
             break;
           case "speech.stop":
-            if (Object.keys(msg).length === 2) action?.(msg);
+            if (Object.keys(msg).length === 2) routes.action?.(msg);
             break;
           case "speech.preview":
-            if (SPEECH_VOICES.includes(msg.voice) && typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id)) action?.(msg);
+            if (SPEECH_VOICES.includes(msg.voice) && typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id)) routes.action?.(msg);
             break;
           case "speech.replay":
             if (!focused && typeof msg.agent_key === "string" && msg.agent_key &&
               typeof msg.stamp === "string" && /^[a-f0-9]{64}$/.test(msg.stamp) &&
               typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id) &&
-              SPEECH_VOICES.includes(msg.voice)) action?.(msg);
+              SPEECH_VOICES.includes(msg.voice)) routes.action?.(msg);
             break;
           case "terminal.begin": case "terminal.end": case "terminal.scroll":
           case "terminal.resize": case "terminal.key": case "terminal.wheel": case "voice.begin": case "image.begin":
@@ -181,26 +190,26 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
               !Number.isSafeInteger(msg.row) || msg.row < 0 || msg.row > 0xffffffff ||
               ![msg.shift, msg.ctrl, msg.alt].every(value => typeof value === "boolean"))) break;
             if (begin && !clipId(msg.clip_id)) break;
-            action?.(msg);
+            routes.action?.(msg);
             break;
           case "focus.set":
             if (msg.agent_key === null || typeof msg.agent_key === "string") {
               focused = msg.agent_key;
-              focus?.(focused);
+              routes.focus?.(focused);
             }
             break;
           case "seen.share":
             if (typeof msg.agent_key === "string" && msg.agent_key && (!focused || msg.agent_key === focused))
-              seen?.(msg.agent_key, msg.finish);
+              routes.seen?.(msg.agent_key, msg.finish);
             break;
           case "bye": finish("bye"); break;
         }
       },
       close(ws) {
-        if (game !== ws || host.signal.aborted) return;
+        if (game !== ws || owner.signal.aborted) return;
         game = undefined;
-        if (!resync) return finish("incompatible");
-        host.abort();
+        if (!routes) return finish("incompatible");
+        owner.abort();
         deadline = setTimeout(() => finish("lost"), 5000);
       },
     },

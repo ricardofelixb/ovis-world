@@ -6,7 +6,7 @@ const UiTheme = preload("res://core/ui/theme.gd")
 const UNKNOWN := "Start unknown. Check the desk before hiring again."
 const WAITING := "Waiting for confirmation of your previous hire."
 const NEW_WORKSPACE := &"__new_workspace__"
-const STATES := {"sent":"Assignment sent.", "held":"Assignment held for review.", "queued":"Assignment queued.",
+const STATES := {"sent":"Assignment sent.",
 	"failed":"The assignment failed."}
 enum Phase { CLOSED, LOADING, CHOOSING, SENDING }
 

@@ -345,16 +345,8 @@ func _input(event: InputEvent) -> void:
 		_browse()
 	elif event.is_action_pressed("ui_left", true) or event.is_action_pressed("ui_right", true):
 		step(-1 if event.is_action_pressed("ui_left", true) else 1)
-	elif _threads_toggle_pressed(event):
-		details.toggle_threads()
 	else:
 		_scroll(event)
-
-
-func _threads_toggle_pressed(event: InputEvent) -> bool:
-	var key := event as InputEventKey
-	return key != null and key.pressed and not key.is_echo() and key.keycode == KEY_T \
-		and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed
 
 
 func _browse() -> void:

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { hcCard } from "../../src/hc/card";
 import { connectHc } from "../../src/hc/client";
 import { HcRoster, type Terminal } from "../../src/hc/roster";
-import { emptyWorld, reduce, type OvisEvent } from "../../src/model";
+import { emptyWorld, reduce, type WorldEvent } from "../../src/model";
 import { fakeHc, rpc, rpcError } from "../fake-hc";
 import { stubEngine, until } from "../voice/fake-engine";
 
@@ -11,15 +11,15 @@ const changed = "Agent changed or unavailable. Check the desk.";
 const blocked = "Resolve the prompt at the desk first.";
 const unconfirmed = "Couldn't confirm delivery. Check the desk before resending.";
 
-async function fixture({ via = "vps" as const, available = true } = {}) {
+async function fixture({ via = "offline" as const, available = true } = {}) {
   const owner = new AbortController();
   const inserted: string[] = [], keys: unknown[] = [], frames: Record<string, unknown>[] = [];
-  let world = emptyWorld(), seat = key, grant = "seat-1", transcript = "Check the map.", hostCalls = 0, tries = 0;
+  let world = emptyWorld(), seat = key, grant = "seat-1", transcript = "Check the map.", tries = 0;
   let transcribeGate: Promise<unknown> | undefined;
   let putGate: Promise<unknown> | undefined;
   let sendError = "";
-  const publish = (event: OvisEvent) => {
-    world = reduce(world, event, { readOnly: true }).model;
+  const publish = (event: WorldEvent) => {
+    world = reduce(world, event).model;
     card.sync();
   };
   const roster = new HcRoster("local", "Local", publish);
@@ -39,7 +39,7 @@ async function fixture({ via = "vps" as const, available = true } = {}) {
     }
   } });
   const client = await connectHc({ kind: "socket", path: hc.path }, owner.signal);
-  const card = hcCard(() => ({ client, roster }), { via, host: async () => { hostCalls++; throw Error(); } }, {
+  const card = hcCard(() => ({ client, roster }), via, {
     focusedAgent: k => k === seat ? world.agents[k] : undefined,
     inputId: k => k === seat ? grant : undefined,
     async insert(k, id, text, signal) {
@@ -48,7 +48,7 @@ async function fixture({ via = "vps" as const, available = true } = {}) {
       return true;
     },
     action: message => keys.push(message),
-  }, frame => frames.push(frame), owner.signal, () => world, publish, () => {}, stubEngine(), undefined, {
+  }, frame => frames.push(frame), owner.signal, () => world, () => {}, stubEngine(), {
     availableLocal: () => available,
     async transcribeLocal() { tries++; await transcribeGate; return transcript; },
   });
@@ -72,7 +72,7 @@ async function fixture({ via = "vps" as const, available = true } = {}) {
   const calls = (method: string) => hc.calls.filter(c => c.method === method).map(c => c.params);
   await Bun.sleep(0);
   return { action, begin, take, image, imageBegin, talk, target, result, calls, inserted, keys,
-    ready: () => card.enabled, missing: () => card.missing, tries: () => tries, hosts: () => hostCalls,
+    ready: () => card.enabled, missing: () => card.missing, tries: () => tries,
     say: (text: string) => { transcript = text; }, transcribeGate: (pending: Promise<unknown>) => { transcribeGate = pending; },
     putGate: (pending: Promise<unknown>) => { putGate = pending; }, error: (kind: string) => { sendError = kind; },
     focus(k: string | null) { card.focus(k); seat = k ?? ""; }, rotateGrant() { grant += "-new"; card.sync(); },
@@ -83,7 +83,7 @@ async function fixture({ via = "vps" as const, available = true } = {}) {
 
 const enter = { type: "terminal.key", agent_key: key, input_id: "seat-1", key: "Enter", text: "", shift: false, ctrl: false, alt: false } as const;
 
-test("dictation is local with a stale hosted setting, inserts once and drops racing Enter", async () => {
+test("dictation is local, inserts once and drops racing Enter", async () => {
   await using f = await fixture();
   f.focus(key);
   expect(f.ready()).toBe(true);
@@ -92,7 +92,6 @@ test("dictation is local with a stale hosted setting, inserts once and drops rac
   f.begin(); f.take(1);
   expect(f.inserted).toEqual(["Check the map."]);
   expect(f.tries()).toBe(1);
-  expect(f.hosts()).toBe(0);
   expect(f.keys).toEqual([]);
 });
 
@@ -130,7 +129,6 @@ test("dictation points to the local installer when the transcriber is missing", 
   f.focus(key); f.begin(); f.take(1);
   expect(f.missing()).toBe("local");
   expect(await f.result()).toMatchObject({ error: "Voice input isn't set up" });
-  expect(f.hosts()).toBe(0);
 });
 
 test("image uploads once to the federated address and inserts only the mention", async () => {

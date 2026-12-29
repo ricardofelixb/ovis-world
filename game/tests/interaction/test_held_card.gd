@@ -5,7 +5,7 @@ const Details = preload("res://core/presentation/pr_details.gd")
 const PrBoard = preload("res://core/presentation/pr_board.gd")
 const PrCard = preload("res://core/presentation/pr_card.gd")
 const URL := "https://github.com/garden/tools/pull/4"
-const FULL := {"url":URL, "author":"fern", "head":"vents", "base":"main", "review":"approved", "threads":2,
+const FULL := {"url":URL, "author":"fern", "head":"vents", "base":"main", "review":"approved",
 	"checks":{"passed":3, "failed":5, "running":1, "names":["Lint", "Frost", "Wind", "Rain"]},
 	"additions":120, "deletions":34, "files":7, "opened_at":1000.0, "body":"Why\n\nIt was dry."}
 
@@ -366,7 +366,7 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	var tall := held._print.size
 	check(_asked_full(), "Asks for the description where the board offers one")
 	_tell(FULL)
-	check(_value("review") == "Approved" and _value("threads") == "2 unresolved" and _value("changes") == "+120 −34 in 7 files", "Facts in words")
+	check(_value("review") == "Approved" and _value("changes") == "+120 −34 in 7 files", "Facts in words")
 	check(_value("opened").ends_with(" ago by fern") and not _shown("author") and not _shown("branch"), "One line for age and author")
 	check(_value("checks") == "5 failed · 1 running · 3 passed" and held.details._failing.text == "Lint\nFrost\nand 3 more", "A few failing checks")
 	_press(KEY_E)
@@ -390,21 +390,6 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_done()
 
 
-func test_full_card_without_threads_keeps_the_body_and_hides_thread_controls() -> void:
-	_office()
-	_show([_full(4)])
-	_stand(4)
-	_press(KEY_E)
-	var facts := FULL.duplicate()
-	facts.erase("threads")
-	_tell(facts)
-	check(_asked_full() and held.details._scroll.visible and held.details.body.text == FULL.body, "Plain gh supplies the description")
-	check(not _shown("threads") and not held.details._threads_hint.visible, "No unresolved row or shortcut without thread data")
-	_press(KEY_T)
-	check(not held.details._threads_box.visible, "The shortcut does not switch to an empty thread view")
-	_done()
-
-
 func _frame() -> Array:
 	var details := held.details
 	details.propagate_notification(Container.NOTIFICATION_SORT_CHILDREN)
@@ -424,7 +409,7 @@ func test_details_fill_in_without_moving_the_card_or_its_lines() -> void:
 				and held.details.size == Vector2(held._print.size_2d_override), "One size for each kind of card, whatever was held before")
 			check(held.details._scroll.visible == full and held.details.status.text == "Reading from GitHub…", "Says that more is coming")
 			_tell({"reading":true, "author":"fern"})
-			check(_value("checks") == "…" and _shown("checks") and _shown("threads"), "Holds a place for it")
+			check(_value("checks") == "…" and _shown("checks"), "Holds a place for it")
 			for step: Dictionary in [{"reading":true, "author":"fern"}, {"url":URL, "failed":true}, FULL if full else _official(FULL)]:
 				_tell(step)
 				check(_same(_frame(), frame), "#%d keeps its frame, title and hints: %s, %s" % [number, frame, _frame()])
@@ -528,44 +513,6 @@ func test_ctrl_shift_p_focuses_the_board_navigates_pages_and_steps_held_cards() 
 	check(_same(watch_room.get("page"), 1), "PageDown turns the focused board to page 2")
 	_press(KEY_ESCAPE)
 	check(controls._focused_board == null and not settings.visible, "Escape leaves board focus without opening Settings")
-	_done()
-
-
-func test_review_requested_and_unresolved_threads_render_and_toggle_without_resizing() -> void:
-	_office()
-	var threads := [
-		{"path":"src/pump.ts", "line":42, "author":"sage", "body":"Close the valve on timeout.", "comments":3},
-		{"path":"README.md", "body":"Document the shortcut."},
-	]
-	_show([
-		_full(4, "waiting", {"reason":"review", "review_requested":true}),
-		_row(3, "blocked", {"reason":"checks_failed", "review_requested":true}),
-	])
-	_stand(4)
-	_press(KEY_E)
-	check(held.details.state.text == "Review requested", "Review requested wording on waiting card")
-	var frame := _frame()
-	_tell(FULL.merged({"review_threads":threads}, true))
-	check(held.details._threads_box.visible and held.details._threads_heading.text == "UNRESOLVED THREADS (2)",
-		"Full card shows unresolved review threads")
-	check(_same(_frame(), frame), "Threads keep the full card's frame steady")
-	var needs := held.details.get_combined_minimum_size()
-	check(needs.x <= held.details.size.x and needs.y <= held._print.size_2d_override.y, "Full card with threads stays within bounds")
-	_press(KEY_E)
-	_stand(3)
-	_press(KEY_E)
-	check(held.details.state.text == "Checks failed · Your review", "Blocked review-requested wording")
-	var official_frame := _frame()
-	_tell(_official(FULL).merged({"review_threads":threads}, true))
-	check(not held.details._scroll.visible and held.details._side.visible and held.details._threads_hint.visible,
-		"Official card keeps facts visible and offers T toggle")
-	_press(KEY_T)
-	check(held.details._scroll.visible and not held.details._side.visible and held.details._threads_box.visible,
-		"T switches official card to unresolved threads")
-	check(_same(_frame(), official_frame), "Toggling threads keeps the card's exact frame")
-	_press(KEY_T)
-	check(not held.details._scroll.visible and held.details._side.visible, "T returns to facts")
-	_press(KEY_E)
 	_done()
 
 

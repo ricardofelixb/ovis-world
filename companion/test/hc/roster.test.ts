@@ -4,7 +4,7 @@ import { discoverHc } from "../../src/hc/discovery";
 import { fakeHc, frame, rpc } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 import { agentKind } from "../../src/hc/agents";
-import { emptyWorld, reduce, type OvisEvent } from "../../src/model";
+import { emptyWorld, reduce, type WorldEvent } from "../../src/model";
 
 export const agent = (address: string, fields: Partial<Terminal> = {}): Terminal => ({
   address, state: "live", created_ms: 123, cwd: "/private/projects/orchard", argv: ["claude"],
@@ -13,14 +13,14 @@ export const agent = (address: string, fields: Partial<Terminal> = {}): Terminal
 });
 
 function setup(id = "local") {
-  const events: OvisEvent[] = [];
+  const events: WorldEvent[] = [];
   let world = emptyWorld();
   const roster = new HcRoster(id, "Scratch", event => {
     events.push(event);
-    world = reduce(world, event, { readOnly: true }).model;
+    world = reduce(world, event).model;
   });
   return { roster, events, world: () => world,
-    publish: (event: OvisEvent) => { world = reduce(world, event, { readOnly: true }).model; } };
+    publish: (event: WorldEvent) => { world = reduce(world, event).model; } };
 }
 const event = (seq: number, type: string, terminal: string, data: unknown) => ({ seq, type, terminal, data });
 
@@ -287,7 +287,7 @@ test("read-only discovery keeps the document room when a connected machine is re
   const owner = new AbortController();
   let world = emptyWorld();
   const task = discoverHc(() => ({ kind: "socket", path: hc.path }), owner.signal, event => {
-    world = reduce(world, event, { readOnly: true }).model;
+    world = reduce(world, event).model;
   }, () => {});
   const send = (seq: number, type: string, terminal: string, data = {}) => {
     hc.notify({ method: "event", params: event(seq, type, terminal, data) });
@@ -329,10 +329,10 @@ test("read-only grouping reads once at connect, on matching remote doc changes a
   } });
   const owner = new AbortController();
   let state: string | undefined, world = emptyWorld();
-  const seen: OvisEvent[] = [];
+  const seen: WorldEvent[] = [];
   const task = discoverHc(() => ({ kind: "socket", path: hc.path }), owner.signal, event => {
     seen.push(event);
-    world = reduce(world, event, { readOnly: true }).model;
+    world = reduce(world, event).model;
   }, value => { state = value; });
   const label = (pane: string) => world.agents[`conv:${pane}`]?.workspaceLabel;
   const docEvent = (seq: number, name: string) => hc.notify({ method: "event", params: { seq, type: "doc", data: { name, machine: "rohan" } } });

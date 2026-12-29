@@ -85,7 +85,7 @@ func _initialize() -> void:
 	var sky := room.get_node("Atmosphere")
 	var out := args[3]
 	# The synthetic Survey stream goes to p1, not the first alphabetical seat.
-	var key := "conv:local:orbit"
+	var key := "conv:local:p1"
 	var desk := loader.binder.desk_for_agent(key)
 	assert(desk and loader.binder.stations.size() == 12)
 	var world_paths: Dictionary[String, String] = SELVA_PATHS if world_id == &"selva" else PATHS

@@ -140,7 +140,7 @@ func test_off_floor_changes_still_cancel() -> void:
 	_mount()
 	var row: Dictionary = session.mirror.agents.a
 	for change: Dictionary in [{"terminalId":"other"}, {"previewStamp":"other"}, {"target":{"binding":"other"}},
-			{"refusal":"blocked"}, {"freshness":"away"}]:
+			{"freshness":"away"}]:
 		_submit()
 		binder.travel(2)
 		peer.frames.clear()
@@ -182,7 +182,7 @@ func test_v_says_which_speech_to_text_is_missing() -> void:
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	caps.dictate = false
 	peer.frames.clear()
-	for step: Array in [["local", "isn't installed on this PC"], ["host", "isn't set up in Ovis"], ["off", "turned off"]]:
+	for step: Array in [["local", "isn't installed on this PC"], ["off", "turned off"]]:
 		_voices({"dictation_missing":step[0]})
 		_press(KEY_V)
 		var expected: String = step[1]

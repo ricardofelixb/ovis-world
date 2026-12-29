@@ -4,6 +4,40 @@ cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+if [[ ${1:-} == --snapshot && $# == 1 ]]; then
+    snapshot=$tmp/source
+    mkdir "$snapshot"
+    # Copy tracked and nonignored new inputs, not generated imports or the real index.
+    inputs=(.gitattributes game assets companion packaging/linux
+        tools/{package-common.sh,package-linux.sh,godot.sh,pins/godot.lock,tests/package-linux.sh})
+    {
+        git ls-files -z --cached -- "${inputs[@]}"
+        git ls-files -z --others --exclude-standard --exclude='*.import' --exclude='*.uid' -- "${inputs[@]}"
+    } | while IFS= read -r -d '' path; do
+            if [[ -f $path || -L $path ]]; then cp -pP --parents -- "$path" "$snapshot"; fi
+        done
+    media=$(git lfs env | awk -F= '$1 == "LocalMediaDir" {print substr($0, index($0, "=")+1)}')
+    editor=${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}
+    (
+        cd "$snapshot"
+        git init -q
+        git lfs install --local --skip-repo
+        git add .
+        # Staging materialized assets creates their objects. Seed remaining pointers locally.
+        git lfs ls-files -l | while read -r hash _ _; do
+            object=${hash:0:2}/${hash:2:2}/$hash
+            if [[ ! -f .git/lfs/objects/$object && -f $media/$object ]]; then
+                mkdir -p ".git/lfs/objects/${object%/*}"
+                cp --reflink=auto -- "$media/$object" ".git/lfs/objects/$object"
+            fi
+        done
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Packaging snapshot'
+        GODOT_BIN="$editor" bash tools/tests/package-linux.sh
+    )
+    exit
+fi
+[[ $# == 0 ]] || { echo 'Usage: tools/tests/package-linux.sh [--snapshot]' >&2; exit 2; }
+
 # Never let a fixture inherit the desktop's config, tokens or install paths.
 install_release() {
     env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" "${1:-$bundle}/install.sh"
@@ -28,7 +62,8 @@ cp "$(command -v bash)" "$bundle/ovis-world-companion"
 touch "$bundle/ovis-world.pck"
 
 fixture() {
-    printf 'game %s\ncompanion %s\nIPC v1\nOvis %s\n' "$1" "$1" "$1" > "$bundle/VERSION"
+    printf 'game %s\ncompanion %s\nIPC v1\n' "$1" "$1" > "$bundle/VERSION"
+    printf 'Synthetic licence notice\n' > "$bundle/THIRD_PARTY_NOTICES.txt"
 }
 first=$(git rev-parse HEAD)
 second=$(printf '%040d' 1)
@@ -41,6 +76,10 @@ ln -s elsewhere "$root/current"
 if install_release; then echo 'Replaced an unrelated symlink' >&2; exit 1; fi
 [[ $(readlink "$root/current") == elsewhere ]]
 rm "$root/current"
+rm "$bundle/THIRD_PARTY_NOTICES.txt"
+if install_release; then echo 'Accepted a bundle without notices' >&2; exit 1; fi
+[[ ! -L $root/current ]]
+fixture "$first"
 install_release
 install_release
 [[ $root/releases/$first -ef $root/current && $icon -ef $root/current/ovis-world.svg ]]
@@ -64,6 +103,7 @@ install_release
 [[ $(releases) == "$(sha 1) $(sha 2)" ]] || { echo 'Reinstalling dropped the rollback' >&2; exit 1; }
 install_release "$root/releases/$(sha 1)"
 [[ $root/releases/$(sha 1) -ef $root/current && $(releases) == "$(sha 1) $(sha 2)" ]]
+cmp "$bundle/THIRD_PARTY_NOTICES.txt" "$root/current/THIRD_PARTY_NOTICES.txt"
 
 # A running release and anything that isn't a release folder stay.
 upper=$(printf 'A%.0s' {1..40})
@@ -123,13 +163,12 @@ for tool in readlink cat; do ln -s "$(command -v "$tool")" "$tmp/path/"; done
 bun=$(bun -e 'console.log(process.execPath)')
 templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates
 bun_cache=$(bun pm --cwd companion cache)
-: "${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}"
 package() {
     mkdir -p "$1/.local/share/godot"
     ln -sfn "$templates" "$1/.local/share/godot/export_templates"
-    env -i HOME="$1" PATH="${bun%/*}:/usr/bin" OVIS_SRC="$OVIS_SRC" \
+    env -i HOME="$1" PATH="${bun%/*}:/usr/bin" \
         GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$bun_cache" \
-        OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "${@:2}"
+        PACKAGING_CANARY=synthetic-packaging-canary tools/package-linux.sh --install "${@:2}"
 }
 package "$home" "$tmp/dist" & building=$!
 trap 'wait "$building" || true; rm -rf "$tmp"' EXIT
@@ -146,15 +185,23 @@ package "$tmp/cached"
 [[ $(find "$tmp/cached/.cache/ovis-world" -type f -printf '%f:%s ') == "ovis-world-$first-linux-x86_64.tar.gz:3 " ]]
 wait "$building"
 archive=$tmp/dist/ovis-world-$first-linux-x86_64.tar.gz
-pin=$(git show "$first:tools/pins/ovis.lock" | awk -F= '/^commit=/{print $2}')
+notices=$tmp/expected-notices
+{
+    printf 'Ghostty VT\n\n'
+    git show "$first:companion/vendor/ghostty-wasm/LICENSE.ghostty"
+    printf '\nGhostty WASM wrapper\n\n'
+    git show "$first:companion/vendor/ghostty-wasm/LICENSE.ovis"
+} > "$notices"
 cd "$tmp"
 mkdir unpacked
 tar -xzf "$archive" -C unpacked
 bundle=$tmp/unpacked/ovis-world-$first
-[[ $(ls -A "$bundle" | LC_ALL=C sort | xargs) == 'VERSION install.sh ovis-world ovis-world-companion ovis-world.pck ovis-world.svg ovis-world.x86_64' ]]
+[[ $(ls -A "$bundle" | LC_ALL=C sort | xargs) == 'THIRD_PARTY_NOTICES.txt VERSION install.sh ovis-world ovis-world-companion ovis-world.pck ovis-world.svg ovis-world.x86_64' ]]
 if grep -aFq synthetic-packaging-canary "$bundle"/*; then echo 'Leaked build environment' >&2; exit 1; fi
 command=$home/.local/bin/ovis-world
-expected=$(printf 'game %s\ncompanion %s\nIPC v1\nOvis %s' "$first" "$first" "$pin")
+cmp "$notices" "$bundle/THIRD_PARTY_NOTICES.txt"
+cmp "$notices" "$data/ovis-world/current/THIRD_PARTY_NOTICES.txt"
+expected=$(printf 'game %s\ncompanion %s\nIPC v1' "$first" "$first")
 [[ $(env -i HOME="$home" PATH="$tmp/path" "$command" --version) == "$expected" ]]
 printf '%s\n' "$expected"
 python3 - "$home" "$tmp/path" "$command" <<'PY'

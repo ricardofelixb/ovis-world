@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Send } from "../ipc/server";
 import type { WorldModel } from "../model";
-import type { PreviewRequest } from "../ovis/preview";
 import { clipPreview, lastAnswer, statusText } from "./screen-text";
 import type { HcTerminals } from "./terminal";
+
+export type PreviewRequest = { id: string; agent_key: string };
 
 export function hcPreviews(connection: () => HcTerminals | undefined, send: Send, owner: AbortSignal, world: () => WorldModel) {
   return async ({ id, agent_key }: PreviewRequest) => {

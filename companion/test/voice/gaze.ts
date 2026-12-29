@@ -3,8 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { speechChunks, speechText } from "../../src/voice/speech";
-import { speech } from "../fake-ovis/voice";
-import { fakeEngine, type SpeechRequest } from "./fake-engine";
+import { speech, fakeEngine, type SpeechRequest } from "./fake-engine";
 import { voiceHc } from "./hc-fixture";
 
 const prompt = "Chart the southern sky";

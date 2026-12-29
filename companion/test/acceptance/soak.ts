@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { startFakeOvis } from "../fake-ovis";
+import { deskRow, fakeDesk } from "../fake-hc/desk";
 import { desktop } from "./desktop";
 
 type Sample = { seconds: number; game: number; companion: number; median: number; p95: number };
@@ -27,23 +27,22 @@ function rss(pid: number) {
 if (import.meta.main) {
   const seconds = Number(Bun.argv[2]);
   assert(Number.isSafeInteger(seconds) && seconds > 0);
-  const fake = await startFakeOvis("night-shift");
+  const fake = await fakeDesk([deskRow("p1"), deskRow("p2")]);
   let tick = 0;
   const churn = setInterval(() => {
-    fake.advance(500);
-    fake.emit({ type: "pty-data", pane_id: "p1", data: `Survey ${++tick} complete\r\n` });
-    if (tick % 10 === 0) fake.emit({ type: "pane-status", pane_id: "p2", agent_status: tick % 20 ? "working" : "done" });
+    fake.output(`Survey ${++tick} complete\r\n`);
+    if (tick % 10 === 0) fake.status("p2", tick % 20 ? "working" : "done");
   }, 500);
   const samples: Sample[] = [];
   try {
-    await desktop("soak", fake.url, (seconds + 90) * 1000, (line, pid, child) => {
+    await desktop("soak", fake.path, (seconds + 90) * 1000, (line, pid, child) => {
       if (!line.startsWith("SAMPLE ")) return;
       const sample = { ...JSON.parse(line.slice(7)), game: rss(pid), companion: rss(child) };
       samples.push(sample);
       console.log(JSON.stringify(sample));
     }, [String(seconds)]);
     const result = assess(samples, seconds);
-    const attaches = fake.log.frames.filter(f => f.type === "attach").length;
+    const attaches = fake.calls.filter(f => f.method === "terminal.attach").length;
     console.log(JSON.stringify({ ...result, attaches, tick }));
     assert(result.pass && tick >= seconds && attaches >= Math.ceil(seconds / 60));
   } finally {

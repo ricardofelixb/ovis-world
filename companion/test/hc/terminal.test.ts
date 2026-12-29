@@ -25,7 +25,7 @@ async function desk(term = fixture, machines: { name: string; state: string }[] 
   const frames: { type: string; [k: string]: unknown }[] = [];
   let world = emptyWorld();
   const roster = new HcRoster("local", "Scratch", ev => {
-    world = reduce(world, ev, { readOnly: true }).model;
+    world = reduce(world, ev).model;
     focus(world);
   });
   const focus = focusedTerminal(hcDesk(() => ({ client, roster })), f => frames.push(f), () => false);

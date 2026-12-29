@@ -70,7 +70,7 @@ func _run() -> void:
 	update("b", {"attention":"working"})
 	events.clear()
 	session.link.receive({"v":1, "type":"desk.terminal.status", "agent_key":"a",
-		"next_agent_key":"b", "message":"Session changed"})
+		"message":"Terminal changed"})
 	assert(session.focused_agent_key.is_empty())
 	session.link.receive(delta.merged({"agent_key":"b"}, true))
 	assert(events.is_empty(), "no audio from an unselected replacement")

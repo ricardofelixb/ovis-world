@@ -20,10 +20,9 @@ test("mood follows the displayed status, including updates", () => {
   for (const [word, mood] of Object.entries({
     working: "stab", blocked: "angry", done: "happy", idle: "content", unknown: "content",
   } as const)) expect(moodOf(word)).toBe(mood);
-  const pi = row({ agent: "pi", provider: "anthropic", status: "done", turn: 1, labels: { "herdr.seen": "1" } });
+  const pi = row({ agent: "pi", status: "done", turn: 1, labels: { "herdr.seen": "1" } });
   const { model } = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([pi])] });
-  expect(model.agents["conv:local:orbit"]).toMatchObject({ species: "pi", mood: "content" });
-  const result = reduce(model, { kind: "frame", machineId: "local", at: 1,
-    frame: { type: "pane-status", pane_id: "p1", agent_status: "working" } });
-  expect(result.model.agents["conv:local:orbit"]!.mood).toBe("stab");
+  expect(model.agents["conv:local:p1"]).toMatchObject({ species: "pi", mood: "content" });
+  const result = reduce(model, { kind: "roster", at: 1, machine: machine([{ ...pi, status: "working" }]) });
+  expect(result.model.agents["conv:local:p1"]!.mood).toBe("stab");
 });

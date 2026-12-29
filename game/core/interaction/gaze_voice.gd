@@ -13,7 +13,6 @@ const SETUP_HINTS := {
 }
 const DICTATION_HINTS := {
 	"local": "Speech to text isn't installed on this PC. See the README.",
-	"host": "Speech to text isn't set up in Ovis. See the README.",
 	"off": "Speech to text is turned off in config.json. See the README.",
 }
 const PREPARE_SUBMIT_SECONDS := 15.0
@@ -96,7 +95,7 @@ func _refusal(row: Dictionary) -> String:
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	if not _session.speech_supported() or not machine.get("speech", false) \
 		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
-		or row.get("refusal") or not row.get("agentKind"):
+		or not row.get("agentKind"):
 		return UNAVAILABLE
 	if not machine.get("drive"):
 		return "Drive permission required."
@@ -112,7 +111,7 @@ func _replay_refusal(row: Dictionary) -> String:
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	if not _session.speech_supported() or not machine.get("speech", false) \
 		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
-		or row.get("refusal") or not row.get("agentKind"):
+		or not row.get("agentKind"):
 		return UNAVAILABLE
 	if not caps.get("speak"):
 		return "Voice unavailable."
@@ -134,7 +133,7 @@ func _broadcast_refusal(row: Dictionary) -> String:
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	if row.is_empty() or row.get("helper") or row.get("parentKey") \
 		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
-		or row.get("refusal") or not row.get("agentKind"):
+		or not row.get("agentKind"):
 		return UNAVAILABLE
 	if not machine.get("drive"):
 		return "Drive permission required."
@@ -286,7 +285,7 @@ func _stationary_source(key: String) -> Node3D:
 
 func desk_identity(key: String) -> Array:
 	var row := _row(key)
-	if row.is_empty() or row.get("refusal") or not _binder.can_drive_machine(str(row.get("machineId", ""))):
+	if row.is_empty() or not _binder.can_drive_machine(str(row.get("machineId", ""))):
 		return []
 	var identity := _binder.identity(key)
 	var source := _stationary_source(key)
@@ -825,7 +824,7 @@ func _receive(frame: Dictionary) -> void:
 				_final = true
 		else:
 			_preparing = false
-			# An empty frame ends the take, or with more only the early answer.
+			# An empty final frame ends the take.
 			_waiting = not frame.text and frame.get("more", false)
 			if frame.text:
 				speaker.sentence(frame)

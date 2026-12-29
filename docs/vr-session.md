@@ -2,7 +2,7 @@
 
 ## Enter and leave VR
 
-Ovis World starts on desktop. On Linux x86-64, install matching versions of [WiVRn](https://wivrn.github.io/) on your PC and Quest (26.11 or compatible). Use the native dashboard or Flatpak in the same desktop session as the game. The PC needs `busctl`, a working session bus and a WiVRn OpenXR runtime that loads outside the sandbox. Flatpak also needs PipeWire. Keep your usual Ovis connection set up.
+Ovis World starts on desktop. On Linux x86-64, install matching versions of [WiVRn](https://wivrn.github.io/) on your PC and Quest (26.11 or compatible). Use the native dashboard or Flatpak in the same desktop session as the game. The PC needs `busctl`, a working session bus and a WiVRn OpenXR runtime that loads outside the sandbox. Flatpak also needs PipeWire. Keep your [herdr-core connection](../README.md#install) set up.
 
 1. Open **Settings → Enter VR**. World checks WiVRn and opens its dashboard if the server isn't already running. Leave Settings open. **Cancel** or closing Settings stops the attempt without closing WiVRn.
 2. Open WiVRn on the Quest and connect to your saved PC. The first time, enable pairing in the PC dashboard and follow WiVRn's pairing prompts. If WiVRn is already connected, World proceeds automatically.
@@ -22,7 +22,7 @@ bash tools/vr-session.sh --dry-run --path vr-desk
 bash tools/vr-session.sh --dry-run --path vr-arrival --minutes 10
 ```
 
-Dry runs show the engine arguments and cues. They neither probe the runtime nor open Godot. With a compatible game build and a wearer present, remove `--dry-run` and use a fresh `--output <name>` (lowercase letters, digits and hyphens). The default is `current`; the launcher refuses to reuse a directory. `vr-desk` is a synthetic desk and does not need an Ovis host or companion. Read similar glyphs while still and while leaning, then exit normally. `vr-arrival` needs a disposable office and one preconfigured companion on the game's existing path. Runs shorter than 10 minutes are diagnostics only.
+Dry runs show the engine arguments and cues. They neither probe the runtime nor open Godot. With a compatible game build and a wearer present, remove `--dry-run` and use a fresh `--output <name>` (lowercase letters, digits and hyphens). The default is `current`; the launcher refuses to reuse a directory. `vr-desk` is a synthetic desk and does not need herdr-core or the companion. Read similar glyphs while still and while leaning, then exit normally. `vr-arrival` needs a disposable office and one preconfigured companion on the game's existing path. Runs shorter than 10 minutes are diagnostics only.
 
 The launcher runs Godot with Wayland, XR on and Mobile rendering, through `tools/headless-wayland.sh` with `OVIS_HEADLESS_WAYLAND=required`. It fails rather than using the desktop. Only the local WiVRn and audio sockets are linked into the private compositor runtime directory; the desktop Wayland socket and X11 display are not passed through. This is display isolation, not a security sandbox. The tool does not record the screen or microphone, save game stdout/stderr, change runtime settings, or operate the companion.
 
@@ -50,7 +50,7 @@ Wait for the lift doors to open and release both controllers' buttons and sticks
 
 | To… | Use… |
 | --- | --- |
-| Leave VR | Press Y, aim at **Exit VR** and press the right trigger. This also works while Ovis reconnects. |
+| Leave VR | Press Y, aim at **Exit VR** and press the right trigger. This also works while the companion reconnects. |
 | Teleport | Push the left stick forward and aim with the left controller. Release on a valid landing. B cancels. |
 | Turn | Flick the right stick left or right. Center it before the next turn. |
 | Visit the previous / next agent | Squeeze the left / right grip. Click the right stick for the next alert. |

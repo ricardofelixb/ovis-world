@@ -1,12 +1,12 @@
 # Ovis World
 
-A 3D studio you walk through to check on your Ovis agents.
+A 3D studio you walk through to check on agents running in [herdr-core](https://github.com/herdrdev/herdr-core).
 
-> Ovis World is a community project built on the [Ovis](https://github.com/devswha/ovis) SDK. It is not an official Ovis release. The Ovis name is used with the permission of Ovis author hako.
+> Ovis World is an independent community project. The Ovis name is used with permission from Ovis author hako.
 
 https://github.com/user-attachments/assets/87e1f339-3384-4864-b8ab-22198d30ad3c
 
-Each machine on your Ovis host gets a floor, and each agent gets a desk. The desk monitor shows what the agent is doing, and its helpers sit beside it as miniatures. Sit down to type into the agent's real terminal or dictate to it, and hire or dismiss agents from the floor.
+Each machine connected to your herdr-core gets a floor, and each agent gets a desk. The desk monitor shows what the agent is doing, and its helpers sit beside it as miniatures. Sit down to type into the agent's real terminal or dictate to it, and hire or dismiss agents from the floor.
 
 ## Tour
 
@@ -34,9 +34,9 @@ The reading room after dark.
 
 Download a build from [Releases](../../releases) and follow the guide for [Linux](packaging/linux/README.md), [macOS](packaging/macos/README.md) or [Windows](packaging/windows/README.md).
 
-1. Run Ovis on the machine that runs your agents.
-2. Set `url` in `ovis-world/config.json` to your Ovis host. Your platform guide says where that file lives.
-3. Launch Ovis World. You arrive on floor 01 of Meridian.
+1. Install and run [herdr-core 0.1.23](https://github.com/herdrdev/herdr-core/releases/tag/v0.1.23) (`hc`) and start an agent in it. World does not start the core.
+2. For a local core, no World configuration is required. To use a remote core instead, set `{"ssh":"your-host"}` in `ovis-world/config.json` (see your platform guide). OpenSSH must be able to connect without prompts, and the remote shell must find `hc` on `PATH`. Verify with `ssh -T -o BatchMode=yes your-host hc --version`.
+3. Launch Ovis World. You arrive on floor 01 of Meridian. If the core is missing, the lift reports **herdr-core not found** and the office stays empty until a connection succeeds.
 
 ## Play and controls
 
@@ -106,14 +106,7 @@ To delete them, click **Remove voices** in the same section. Your favorites are 
 
 ### Set up speech to text
 
-Talk (V) and dictation also need speech to text, which **Turn on voices** doesn't include. Replay (R) works without it. `transcribe_via` in `ovis-world/config.json` decides where your recording is transcribed:
-
-- **On this PC**, `"offline"`, the default. If World says speech to text isn't installed on this PC, install the [local transcriber](companion/local-stt/README.md). It has an installer for Linux only, run from a copy of this repository. On macOS and Windows, use Ovis instead.
-- **In Ovis**, `"vps"`. Your recording goes to your Ovis host, which sends it to the speech provider set there. If World says speech to text isn't set up in Ovis, open Ovis and add an OpenAI API key in **Settings → Voice input**.
-- **Either**, `"auto"`. Ovis first, then this PC if the local transcriber is installed.
-- **Off**, `"off"`.
-
-Restart World after changing any of this.
+Talk (V) and dictation use speech to text on this PC. **Turn on voices** does not install it, and Replay (R) does not need it. Install the [local transcriber](companion/local-stt/README.md) on Linux, or set `"transcribe_via": "off"` in `ovis-world/config.json` to disable transcription. The installer is Linux-only. Without a local adapter on macOS or Windows, use keyboard input. Legacy host and transcription settings are ignored; no recording is uploaded. Restart World after changing the settings.
 
 ## Build from source
 
@@ -122,7 +115,6 @@ You need Linux x86_64, Git LFS, Bun 1.4.5, curl and unzip.
 ```sh
 git lfs install && git lfs pull
 tools/fetch-godot.sh
-tools/fetch-ovis.sh
 bun install --cwd companion --frozen-lockfile
 tools/godot.sh --headless --path game --import
 tools/godot.sh --path game
@@ -135,16 +127,15 @@ tools/check.sh all
 tools/integration.sh acceptance
 ```
 
-The acceptance run drives the real game against a fake Ovis host. See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
+The acceptance run drives the real game against a fake herdr-core. See [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 ## Credits and license
 
 Ovis World is MIT licensed, see [LICENSE](LICENSE). It uses:
 
-- [Ovis](https://github.com/devswha/ovis) SDK, MIT
 - [Godot Engine](https://godotengine.org) 4.8-stable, MIT
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) v2.304, [OFL-1.1](game/core/terminal/OFL.txt)
-- Ghostty terminal emulation through `@ovis/ghostty-wasm`, MIT
+- [Ghostty](https://ghostty.org/) VT and its checked-in WASM wrapper, MIT. Both notices ship in `THIRD_PARTY_NOTICES.txt`.
 - [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, MIT. Its [model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) is CC BY 4.0. Most voices are CC BY 4.0 or CC0, but the recordings behind **Cosette** and **Jean** are CC BY-NC 4.0, for non-commercial use only. See [each voice's source and license](assets/ATTRIBUTION.md#voices).
 
 World doesn't include Pocket TTS, its model or its voices. Players who turn on voices download the files straight from Kyutai.

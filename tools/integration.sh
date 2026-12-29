@@ -2,24 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == speech-interrupt ]]; then
-    bun test --cwd companion test/ipc/send.test.ts -t '^(speech-interrupt|unbound-visible|no-engine)'
+    bun test --cwd companion test/hc/speech.test.ts
 fi
 case "${1:-}" in
     acceptance)
-        bun test --cwd companion test/acceptance test/ipc/send.test.ts test/fake-ovis/host.test.ts
+        bun test --cwd companion test/acceptance test/hc/terminal.test.ts
         exec bun companion/test/acceptance/scenarios.ts ;;
     send-errors|unconfirmed-identity|prompt-card|session-switch)
-        for scenario in "$@"; do
-            case "$scenario" in
-                send-errors|unconfirmed-identity|prompt-card|session-switch) bun test --cwd companion test/ipc/send.test.ts -t "^$scenario:" ;;
-                *) exit 2 ;;
-            esac
-        done ;;
+        exec bun test --cwd companion test/hc/terminal.test.ts test/hc/card.test.ts test/hc/roster.test.ts ;;
     lifecycle) exec bun companion/test/lifecycle/run.ts ;;
     world-switch) exec bun companion/test/worlds/run.ts ;;
     desk-binding) exec bun companion/test/desk/run.ts ;;
     gaze-voice) exec bun companion/test/voice/gaze.ts ;;
-    terminal-focus) exec bun companion/test/terminal/focus.ts ;;
+    terminal-focus) exec bun test --cwd companion test/hc/terminal.test.ts ;;
     focus|arrival|keyboard-only|gaze|rooms|hire|audio-events|speech-interrupt)
         log=$(mktemp)
         XDG_DATA_HOME=$(mktemp -d)

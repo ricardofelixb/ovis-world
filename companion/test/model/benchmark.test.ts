@@ -1,24 +1,13 @@
 import { expect, test } from "bun:test";
-import { reduce, type OvisEvent } from "../../src/model";
-import { replay } from "./replay";
+import { emptyWorld, reduce } from "../../src/model";
+import { machine, row } from "./roster";
 
-test("1,000 night-shift pane status changes take under 20 ms", async () => {
-  const [initial] = await replay("night-shift");
-  const events = Array.from({ length: 1000 }, (_, at): OvisEvent => ({
-    kind: "frame", at, machineId: "local",
-    frame: { type: "pane-status", pane_id: "p2", agent_status: at % 2 ? "working" : "idle" },
-  }));
-  function run() {
-    let model = initial!;
-    const start = process.cpuUsage();
-    for (const event of events) model = reduce(model, event).model;
-    const { user, system } = process.cpuUsage(start);
-    const ms = (user + system) / 1000;
-    expect(model.rev).toBe(initial!.rev + events.length);
-    return ms;
+test("1,000 roster changes apply without accumulating rows", () => {
+  let model = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row()])] }).model;
+  for (let at = 1; at < 1000; at++) {
+    model = reduce(model, { kind: "roster", at, machine: machine([row({ status: at % 2 ? "working" : "idle" })]) }).model;
   }
-  run(); // warm up the reducer
-  const ms = [run(), run(), run()].sort((a, b) => a - b)[1]!;
-  console.log(`1,000 events: ${ms.toFixed(2)} ms CPU median`);
-  expect(ms).toBeLessThan(20);
+  expect(Object.keys(model.agents)).toEqual(["conv:local:p1"]);
+  expect(model.agents["conv:local:p1"]?.attention).toBe("working");
+  expect(model.rev).toBe(1000);
 });

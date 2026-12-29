@@ -268,7 +268,7 @@ static func _lead_changed(before: Dictionary, current: Dictionary) -> bool:
 func _terminal(frame: Dictionary) -> void:
 	var key := _session.focused_agent_key
 	# Session has already followed a handoff by the time we see the status.
-	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.agent_key) != key:
+	if key.is_empty() or key != _session.desk_agent_key or frame.agent_key != key:
 		return
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
 	var working: bool = agent.get("attention") == "working" and not agent.get("needsYou", false)

@@ -49,7 +49,7 @@ async function setup() {
   const signal = AbortSignal.timeout(2500);
   const client = await connectHc({ kind: "socket", path: hc.path }, signal);
   let model = emptyWorld();
-  const roster = new HcRoster("local", "Local", event => { model = reduce(model, event, { readOnly: true }).model; });
+  const roster = new HcRoster("local", "Local", event => { model = reduce(model, event).model; });
   roster.start({ seq: 0, terminals: [lead("remote/t1")] }, [{ name: "remote", state: "connected" }, { name: "offline", state: "unreachable" }],
     new Map([["remote", readRooms({ spaces: [{ id: "lab", name: "Lab", folder: "/shared/lab", tabs: [] }] })]]));
   const actions = hcHire(() => ({ roster, client }), () => model);

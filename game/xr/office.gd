@@ -333,7 +333,10 @@ func _present() -> void:
 	if not panel.visible:
 		return
 	if _offline:
-		panel.status.text = "Ovis reconnecting"
+		if _session.link.state != SessionState.Link.State.READY:
+			panel.status.text = "Reconnecting to companion"
+		else:
+			panel.status.text = "herdr-core not found" if _session.link.host_state == "herdr-core not found" else "Reconnecting to herdr-core"
 		if _hand:
 			panel.hint.text = "L middle · controls" if _menu == Menu.NONE else "Right pinch · choose    L middle · close"
 		else:

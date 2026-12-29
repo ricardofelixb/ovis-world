@@ -451,10 +451,9 @@ func _visit_carrel(desk: Node3D) -> void:
 	assert(walk.seated and walk.body.global_position.is_equal_approx(target.approach))
 	assert(eye.global_transform.is_equal_approx(seat.global_transform) and eye.fov == seat.fov)
 	assert(session.focused_agent_key == "lead08" and controls.pointer.active == target)
-	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
-		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize")
-	assert(str(peer.frames[1].get("cols")) == str(peer.frames[2].cols)
-		and str(peer.frames[1].get("rows")) == str(peer.frames[2].rows))
+	assert(peer.frames.size() == 2 and peer.frames[0].type == "focus.set"
+		and peer.frames[1].type == "terminal.begin")
+	assert(peer.frames[1].get("cols", 0) > 0 and peer.frames[1].get("rows", 0) > 0)
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
 	root.push_input(held)
 	_press(KEY_ENTER, JOY_BUTTON_A)
@@ -622,7 +621,7 @@ func _run() -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(session.focused_agent_key == "lead08" and eye.global_transform.is_equal_approx((desk.get_node("focus_camera") as Camera3D).global_transform))
-	assert(peer.frames.size() >= 2 and peer.frames[-2].type == "terminal.begin" and peer.frames[-1].type == "terminal.resize")
+	assert(not peer.frames.is_empty() and peer.frames[-1].type == "terminal.begin")
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
 	roster.lead08.terminalId = "changed"
 	_snapshot()
@@ -669,8 +668,8 @@ func _run() -> void:
 	peer.receive(grid)
 	assert(parent_surface.material_override != idle and adjacent.material_override == other_idle)
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
-		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize"
+	assert(peer.frames.size() == 2 and peer.frames[0].type == "focus.set"
+		and peer.frames[1].type == "terminal.begin"
 		and not controls.terminal.mic.recording)
 	roster.erase("mini0")
 	_snapshot()
@@ -693,9 +692,8 @@ func _run() -> void:
 	_cursor(true, "E · Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
-	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 3
-		and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin"
-		and peer.frames[2].type == "terminal.resize")
+	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 2
+		and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin")
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	assert(not controls.walk.seated and not controls.pointer.current and session.desk_agent_key.is_empty())
 	controls.free()

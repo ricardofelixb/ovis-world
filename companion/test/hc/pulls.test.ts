@@ -77,7 +77,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     const scope = { client, roster };
     const { request, sync } = hcPulls(() => scope, frame => frames.push(frame), owner.signal, clock);
     const local = { machine_id: "local", workspace_id: "room" }, peer = { ...local, machine_id: "peer" };
-    const watch = (rooms = [local, peer], paused = false) => request({ type: "prs.watch", rooms, paused, ahead: ["elsewhere"] });
+    const watch = (rooms = [local, peer], paused = false) => request({ type: "prs.watch", rooms, paused });
     const board = (machine: string) => frames.findLast(f => f.type === "prs.board" && f.machine_id === machine);
     const say = (id: string, test: (f: Parameters<Send>[0]) => boolean) => until(() => frames.some(f => f.type === "prs.detail" && f.id === id && test(f)), 1000);
     watch([local, peer, { ...peer, workspace_id: "guessed" }]);

@@ -5,7 +5,7 @@ import { HcRoster, type Terminal } from "../../src/hc/roster";
 import { hcSpeech } from "../../src/hc/speech";
 import { emptyWorld, reduce } from "../../src/model";
 import { fakeHc, rpc } from "../fake-hc";
-import { speech as wav } from "../fake-ovis/voice";
+import { speech as wav } from "../voice/fake-engine";
 import { stubEngine, until } from "../voice/fake-engine";
 
 const key = "conv:remote:t1", address = "remote/t1", prompt = "How do the dials work?";
@@ -15,7 +15,7 @@ async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: 
   const frames: Record<string, unknown>[] = [], spoken: string[] = [], packets: Buffer[] = [];
   let world = emptyWorld(), seq = 0, screen = `❯ ${prompt}\n● Turn them slowly.\nToken ghp_not_a_real_secret\n─────`, readGate: Promise<unknown> | undefined;
   const record: Terminal = { address, status, state: "live", created_ms: 123, cwd: "/tmp", argv: ["pi"], turn: 2 };
-  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event, { readOnly: true }).model; });
+  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event).model; });
   roster.start({ seq, terminals: [record] }, [{ name: "remote", state: "connected" }]);
   const hc = await fakeHc({ onCall({ method, id }, peer) {
     if (method !== "terminal.read") return;

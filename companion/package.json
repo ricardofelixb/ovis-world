@@ -4,23 +4,12 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "postinstall": "bash ../tools/install-ovis.sh 2>/dev/null || echo 'Run tools/fetch-ovis.sh to install the pinned Ovis sources.' >&2",
     "test": "bun test --parallel",
-    "probe": "../tools/fetch-ovis.sh --verify && bun src/ovis/probe.ts",
-    "typecheck": "../tools/fetch-ovis.sh --verify && tsc --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
     "ajv": "8.20.0",
-    "typescript": "7.1.2",
-    "yaml": "2.9.1"
-  },
-  "dependencies": {
-    "@noble/ciphers": "2.5.0",
-    "@noble/curves": "2.5.0",
-    "@noble/hashes": "2.5.0",
-    "base64-js": "1.5.1",
-    "fzstd": "^0.1.1",
-    "tweetnacl": "1.0.3"
+    "typescript": "7.1.2"
   }
 }

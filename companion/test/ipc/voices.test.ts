@@ -21,7 +21,7 @@ const slowly = (more: Promise<unknown>) => (path: string, bytes: Uint8Array) => 
     controller.close();
   } })) : undefined;
 
-function control(installer: ReturnType<typeof voiceInstaller>, missing: () => "local" | "host" | "off" | undefined = () => undefined) {
+function control(installer: ReturnType<typeof voiceInstaller>, missing: () => "local" | "off" | undefined = () => undefined) {
   const owner = new AbortController();
   const frames: Record<string, unknown>[] = [];
   const voices = voiceControl(installer, missing, frame => frames.push(frame), owner.signal);

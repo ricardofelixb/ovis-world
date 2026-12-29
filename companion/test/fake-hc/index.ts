@@ -27,8 +27,10 @@ export async function fakeHc(options: {
   terminals?: unknown[];
   machines?: unknown[];
   seq?: number;
+  paint?: string;
   onHello?: (request: Request, peer: Socket) => void;
   onCall?: (request: Request, peer: Socket) => boolean | void;
+  onControl?: (control: Frame, peer: Socket) => void;
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "whc-"));
   const path = options.path ?? (process.platform === "win32" ? `\\\\.\\pipe\\world-hc-${randomUUID()}` : join(dir, "hc.sock"));
@@ -40,6 +42,7 @@ export async function fakeHc(options: {
     peer.on("error", () => {});
     peer.on("close", () => peers.delete(peer));
     let plain = true;
+    let nextChannel = 1;
     let buffer = Buffer.alloc(0);
     peer.on("data", (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
@@ -60,7 +63,9 @@ export async function fakeHc(options: {
         const payload = buffer.subarray(9, size + 9);
         buffer = buffer.subarray(size + 9);
         if (channel !== 0 || kind !== 0) {
-          controls.push({ channel, kind, payload });
+          const control = { channel, kind, payload };
+          controls.push(control);
+          options.onControl?.(control, peer);
           continue;
         }
         const request: Request = JSON.parse(payload.toString());
@@ -70,7 +75,23 @@ export async function fakeHc(options: {
           seq: options.seq ?? 0, terminals: options.terminals ?? [], channel: 1,
         }));
         else if (request.method === "machine.list") peer.write(rpc(request.id, { machines: options.machines ?? [] }));
+        else if (request.method === "terminal.attach") {
+          const { terminal: address, cols, rows } = request.params as { terminal: string; cols: number; rows: number };
+          const terminal = (options.terminals as { address: string }[] | undefined)?.find(t => t.address === address);
+          const channel = ++nextChannel;
+          const size = Buffer.alloc(4);
+          size.writeUInt16LE(cols, 0);
+          size.writeUInt16LE(rows, 2);
+          peer.write(Buffer.concat([rpc(request.id, { channel, terminal, resize_notifications: true }),
+            frame(channel, 3, size), frame(channel, 0, options.paint ?? "Ready") ]));
+        }
+        else if (request.method === "terminal.read") peer.write(rpc(request.id, { text: options.paint ?? "Ready", complete: true, how: "screen" }));
         else if (request.method === "doc.get") peer.write(rpc(request.id, { value: null, version: 0 }));
+        else if (request.method === "machine.exec" &&
+          (request.params as { argv?: string[] }).argv?.slice(0, 3).join(" ") === "gh pr list") {
+          // Unconfigured QA rooms have an empty pull board. Never run a process here.
+          peer.write(rpc(request.id, { code: 0, stdout: "W10=", stderr: "", timed_out: false, truncated: false }));
+        }
         else throw new Error(`Unexpected fake hc method: ${request.method}`);
       }
     });

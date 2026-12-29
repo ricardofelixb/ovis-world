@@ -221,7 +221,7 @@ export function encodeTerminalKey(
 ): string | undefined {
   if (key === "") return ctrl || alt || insertTextProblem(text) ? undefined : text;
   if (text !== "") return;
-  // Ovis terminalTyping.ts overrides the terminal encoder for agent newlines and word erase.
+  // Keep the agent's newline and word-erase shortcuts independent of the terminal mode.
   if (key === "Enter" && !ctrl && !alt) {
     if (!shift) return "\r";
     // Pi treats ESC CR as submit. CSI u keeps the newline editable.

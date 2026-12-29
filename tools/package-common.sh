@@ -24,7 +24,7 @@ package_start() {
 
     # Use the same commit for both binaries, the pins and the release metadata.
     git -c filter.lfs.process='git-lfs filter-process' -c filter.lfs.required=true archive "$revision" \
-        game assets companion tools/{godot.sh,fetch-ovis.sh,pins} "$3" | tar -xf - -C "$src"
+        game assets companion tools/{godot.sh,pins/godot.lock} "$3" | tar -xf - -C "$src"
     if [[ ${RELEASE_LABEL:-} =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
         expected=${BASH_REMATCH[1]}
         embedded=$(sed -nE 's/^const VERSION := "([^"]+)".*$/\1/p' "$src/game/core/settings/updates.gd" | head -n1)
@@ -56,7 +56,6 @@ package_export() {
 
 # package_companion OUTPUT_FILE [BUN_TARGET]
 package_companion() {
-    "$src/tools/fetch-ovis.sh"
     (
         cd "$src/companion"
         bun install --production --frozen-lockfile --ignore-scripts
@@ -67,8 +66,17 @@ package_companion() {
 
 # package_version OUTPUT_FILE
 package_version() {
-    (
-        source "$src/tools/pins/ovis.lock"
-        printf 'game %s\ncompanion %s\nIPC v1\nOvis %s\n' "$revision" "$revision" "$commit" > "$1"
-    )
+    printf 'game %s\ncompanion %s\nIPC v1\n' "$revision" "$revision" > "$1"
+    local notices=${1%/*}/THIRD_PARTY_NOTICES.txt
+    local engine=$src/companion/vendor/ghostty-wasm
+    test -s "$engine/LICENSE.ghostty" && test -s "$engine/LICENSE.ovis" || {
+        echo 'Missing Ghostty or wrapper MIT notice' >&2
+        return 1
+    }
+    {
+        printf 'Ghostty VT\n\n'
+        cat "$engine/LICENSE.ghostty"
+        printf '\nGhostty WASM wrapper\n\n'
+        cat "$engine/LICENSE.ovis"
+    } > "$notices"
 }

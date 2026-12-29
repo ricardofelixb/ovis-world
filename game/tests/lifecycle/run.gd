@@ -28,7 +28,7 @@ func _run() -> void:
 		var link := launcher.link
 		if link.state != Link.State.READY or link.mirror.needs_snapshot:
 			continue
-		var row: Dictionary = link.mirror.agents.get("conv:local:lunar", {})
+		var row: Dictionary = link.mirror.agents.get("conv:local:p1", {})
 		if first < 0 and row.get("attention") == "working":
 			first = launcher.pid
 			print("ready ", first)

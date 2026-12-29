@@ -1,4 +1,0 @@
-repo=https://github.com/devswha/ovis.git
-commit=6dc5e1db80f1e2e45a4be46ed019d0e860141f17
-paths=(packages/sdk packages/protocol packages/crypto packages/ghostty-wasm packages/hc)
-tree_sha256=a56638cf47608ca0df4b330303cecabf94f1e0773bbbaf04458e6fdf8994781f

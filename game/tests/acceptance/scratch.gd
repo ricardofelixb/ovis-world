@@ -64,7 +64,7 @@ func _exercise() -> void:
 
 func _diagnose(frame: Dictionary) -> void:
 	if frame.type == "terminal.state" and not frame.ready and frame.message:
-		if frame.message in ["Terminal input unavailable", "Terminal is read-only", "Session changed", "Key not delivered", "Input delivery unknown"]:
+		if frame.message in ["Terminal input unavailable", "Terminal is read-only", "Terminal changed", "Key not delivered", "Input delivery unknown"]:
 			print("REFUSED ", frame.message)
 	elif frame.type == "voice.end" and frame.error:
 		print("REFUSED voice insertion")

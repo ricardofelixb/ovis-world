@@ -42,6 +42,16 @@ export async function voiceHc(root: string, { prompt, answer, harness = "codex",
 
   let installed = false;
   try {
+    const transcribed = await installFakeStt(root, prompt);
+    installed = true;
+    return { sent, calls: fake.calls, controls: fake.controls, transcribed,
+      env: { ...testProfile(root), HC_SOCKET: fake.path },
+      async close() { for (const timer of pending) clearTimeout(timer); await fake.close(); },
+    };
+  } finally { if (!installed) await fake.close(); }
+}
+
+export async function installFakeStt(root: string, prompt: string) {
     const stt = `${root}/ovis-world/local-stt`;
     const cli = `${stt}/whisper-cli`;
     const takes = `${root}/transcribed`;
@@ -55,10 +65,5 @@ console.log(${JSON.stringify(prompt)});
     await chmod(cli, 0o700);
     // A stale hosted setting must still use the local executable, not HTTP.
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ transcribe_via: "vps" }));
-    installed = true;
-    return { sent, calls: fake.calls, controls: fake.controls, transcribed: () => Bun.file(takes).exists(),
-      env: { ...testProfile(root), HC_SOCKET: fake.path },
-      async close() { for (const timer of pending) clearTimeout(timer); await fake.close(); },
-    };
-  } finally { if (!installed) await fake.close(); }
+    return () => Bun.file(takes).exists();
 }

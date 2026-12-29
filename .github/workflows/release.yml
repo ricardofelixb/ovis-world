@@ -71,15 +71,6 @@ jobs:
           unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
 
-      - name: Fetch and verify pinned upstream Ovis
-        shell: bash
-        env:
-          GIT_TERMINAL_PROMPT: "0"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: "credential.helper"
-          GIT_CONFIG_VALUE_0: ""
-        run: tools/fetch-ovis.sh
-
       - name: Install companion dependencies
         shell: bash
         run: bun install --cwd companion --frozen-lockfile
