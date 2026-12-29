@@ -123,6 +123,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
   | { kind: "dismiss"; key: string; machineId: string; paneId: string; terminalId: string }
+  | { kind: "forgetMachine"; machineId: string }
 );
 
 type Collection = "agents" | "machines";
@@ -490,6 +491,11 @@ export function reduce(before: WorldModel, ev: OvisEvent, { readOnly = false } =
       }
       for (const { speech, ...pc } of Object.values(model.machines)) {
         if (pc.freshness === "live" && !!speech !== ev.enabled) model.machines[pc.id] = { ...pc, ...(ev.enabled && { speech: true }) };
+      }
+    } else if (ev.kind === "forgetMachine") {
+      delete model.machines[ev.machineId];
+      for (const agent of Object.values(model.agents)) {
+        if (agent.machineId === ev.machineId) delete model.agents[agent.key];
       }
     } else if (ev.kind === "dismiss") {
       const target = model.agents[ev.key];

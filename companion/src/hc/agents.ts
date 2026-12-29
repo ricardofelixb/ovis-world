@@ -21,17 +21,28 @@ function executable(value?: string) {
   return value?.split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
 }
 
-export function agentKind({ status, records, reported, foreground, argv }: Terminal): string | null {
+function scriptName(argv: readonly string[]) {
+  const runtime = executable(argv[0]);
+  if (!runtime || !/^(?:node|bun|python[\d.]*)$/.test(runtime)) return;
+  let entry = runtime === "bun" && argv[1] === "run" ? 2 : 1;
+  if (argv[entry] === "--") entry++;
+  const script = argv[entry];
+  // Do not mistake flags, inline code or arguments to interpreter options for an entry point.
+  if (script && !script.startsWith("-")) return script.split(/[\\/]/).at(-1)?.toLowerCase();
+}
+
+export function agentKind({ status, records, foreground, argv }: Terminal): string | null {
   const reports = [status, ...Object.values(records ?? {})].filter(report => report != null);
   const app = reports[0]?.app?.toLowerCase();
   const reporting = app && agents.find(agent => agent.apps.includes(app));
   if (reporting) return reporting.kind;
-  const commands = foreground ? [foreground.argv[0], foreground.name] : [argv[0]];
-  for (const command of commands.map(executable)) {
+  const front = foreground?.argv ?? argv;
+  const commands = [executable(front[0]), executable(foreground?.name), scriptName(front)];
+  for (const command of commands) {
     const known = agents.find(agent => agent.command === command);
     if (known) return known.kind;
   }
-  if (!reports.length && !reported) return null;
+  if (!reports.length) return null;
   return app && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(app) ? app : "agent";
 }
 

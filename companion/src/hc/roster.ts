@@ -88,11 +88,9 @@ export class HcRoster {
   private replace({ seq, terminals }: TerminalSnapshot) {
     this.seq = seq;
     this.terminals = new Map(terminals.map(terminal => [terminal.address, terminal]));
-    for (const address of this.terminals.keys()) this.ensureLink(address);
   }
 
   start(snapshot: TerminalSnapshot, machines: Machine[]) {
-    this.links = new Map([[this.direct.id, this.direct]]);
     this.replace(snapshot);
     this.readMachines(machines);
     this.publishSnapshot();
@@ -105,20 +103,16 @@ export class HcRoster {
     if (!isDeepStrictEqual(next, this.published)) this.publishSnapshot(next);
   }
 
-  private ensureLink(address: string) {
-    const { machineId } = this.location(address);
-    if (!this.links.has(machineId)) this.links.set(machineId, { id: machineId, name: address.split("/")[0]!, state: "connected" });
-  }
-
   private readMachines(machines: Machine[]) {
-    const listed = new Set(machines.map(machine => this.remoteId(machine.name)));
-    for (const [id, link] of this.links) {
-      if (id !== this.direct.id && !listed.has(id)) this.links.set(id, { ...link, state: "disconnected" });
-    }
+    const links = new Map([[this.direct.id, this.direct]]);
     for (const machine of machines) {
       const id = this.remoteId(machine.name);
       const state = machine.state === "connected" ? "connected" : machine.state === "connecting" ? "connecting" : "disconnected";
-      this.links.set(id, { id, name: machine.name, state });
+      links.set(id, { id, name: machine.name, state });
+    }
+    this.links = links;
+    for (const address of this.terminals.keys()) {
+      if (!links.has(this.location(address).machineId)) this.terminals.delete(address);
     }
   }
 
@@ -126,6 +120,14 @@ export class HcRoster {
 
   updateMachines(machines: Machine[]) {
     this.readMachines(machines);
+    for (const id of this.published.keys()) {
+      if (this.links.has(id)) continue;
+      this.published.delete(id);
+      this.publish({ kind: "forgetMachine", machineId: id, at: now() });
+    }
+    for (const address of this.seated.keys()) {
+      if (!this.links.has(this.location(address).machineId)) this.seated.delete(address);
+    }
     for (const [id, machine] of this.rosters()) this.publishRoster(id, machine);
   }
 
@@ -159,7 +161,20 @@ export class HcRoster {
   }
 
   private rememberSeats(machine: MachineRoster) {
-    for (const row of machine.rows) this.seated.set(`conv:${machine.id}:${row.paneId}`, row.terminalId);
+    for (const row of machine.rows) {
+      const address = machine.id === this.direct.id ? row.paneId : `${machine.name}/${row.paneId}`;
+      this.seated.set(address, row.terminalId);
+    }
+  }
+
+  private dismiss(address: string, previous: Terminal) {
+    const { machineId, paneId } = this.location(address);
+    // Dismiss only the published seat for this terminal, not a later occupant.
+    const terminalId = this.seated.get(address);
+    this.seated.delete(address);
+    if (terminalId === `${paneId}:${previous.created_ms}` && this.links.get(machineId)?.state === "connected") {
+      this.publish({ kind: "dismiss", key: `conv:${machineId}:${paneId}`, machineId, paneId, terminalId, at: now() });
+    }
   }
 
   apply({ seq, type, terminal: address, data }: TerminalEvent) {
@@ -167,21 +182,13 @@ export class HcRoster {
     this.seq = seq;
     if (!address) return;
     const previous = this.terminals.get(address);
-    const { machineId, paneId } = this.location(address);
+    const { machineId } = this.location(address);
     if (type === "created" || type === "restarted") {
-      this.ensureLink(address);
       this.terminals.set(address, { ...data as Terminal, address });
     } else if (previous) {
       if (type === "removed" || type === "finished") {
         this.terminals.delete(address);
-        const key = `conv:${machineId}:${paneId}`;
-        // Status may already have been cleared. Dismiss the seat that was
-        // published for this terminal, not one for a different occupant.
-        const terminalId = this.seated.get(key);
-        this.seated.delete(key);
-        if (terminalId === `${paneId}:${previous.created_ms}` && this.links.get(machineId)?.state === "connected") {
-          this.publish({ kind: "dismiss", key, machineId, paneId, terminalId, at: now() });
-        }
+        this.dismiss(address, previous);
       } else if (type === "foreground") {
         this.terminals.set(address, { ...previous, foreground: data as Terminal["foreground"] });
       } else if (type === "lost") {
@@ -192,6 +199,11 @@ export class HcRoster {
         this.terminals.set(address, { ...previous, ...data as Partial<Terminal> });
       } else return;
     } else return;
+    if (!this.links.has(machineId)) return;
+    const current = this.terminals.get(address);
+    if (previous && current && (type === "status" || type === "foreground") && !lost(current) && !agentKind(current)) {
+      this.dismiss(address, previous);
+    }
     this.publishRoster(machineId, this.rosters(machineId).get(machineId)!);
   }
 }

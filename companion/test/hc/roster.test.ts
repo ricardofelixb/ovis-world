@@ -102,16 +102,19 @@ test("replaces on missed and repeated created; ignores stale sequence values", (
 
 test("forgetting a machine removes its floor and desks even after line loss", () => {
   const { roster, world } = setup();
-  roster.start({ seq: 0, terminals: [agent("t7"), agent("rohan/t7"), agent("gondor/t7")] }, [
-    { name: "rohan", state: "connected" }, { name: "gondor", state: "connected" },
-  ]);
-  roster.updateMachines([{ name: "rohan", state: "unreachable" }, { name: "gondor", state: "connected" }]);
+  const names = ["rohan", "gondor", "shire"];
+  roster.start({ seq: 0, terminals: [agent("t7"), ...names.map(name => agent(`${name}/t7`))] },
+    names.map(name => ({ name, state: "connected" })));
+  const shire = { name: "shire", state: "unreachable" };
+  roster.updateMachines([{ name: "rohan", state: "unreachable" }, { name: "gondor", state: "connected" }, shire]);
   roster.apply(event(1, "removed", "rohan/t7", {}));
   expect(world().agents["conv:rohan:t7"]?.freshness).toBe("stale");
-  roster.updateMachines([]);
+  roster.updateMachines([shire]);
   roster.apply(event(2, "removed", "gondor/t7", {}));
-  expect(Object.keys(world().agents)).toEqual(["conv:local:t7"]);
-  expect(Object.keys(world().machines)).toEqual(["local"]);
+  roster.apply(event(3, "created", "gondor/t8", agent("gondor/t8")));
+  expect(Object.keys(world().agents)).toEqual(["conv:local:t7", "conv:shire:t7"]);
+  expect(Object.keys(world().machines)).toEqual(["local", "shire"]);
+  expect(world().agents["conv:shire:t7"]?.freshness).toBe("stale");
 });
 
 test("distinguishes a disconnected machine and lost program from an exit", () => {
