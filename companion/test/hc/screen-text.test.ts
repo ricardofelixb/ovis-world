@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lastAnswer } from "../../src/hc/screen-text";
+import { lastAnswer, statusText } from "../../src/hc/screen-text";
 
 for (const [harness, expected] of [
   ["pi", "The lantern is lit.\n\nTake the east path."],
@@ -14,6 +14,16 @@ for (const [harness, expected] of [
     expect(lastAnswer(screen, "not on screen")).toBe("");
   });
 }
+
+const passwordOnly = "redis://:example-password@localhost:6379/0";
+
+test("redact a password-only URL from a screen answer", () => {
+  expect(lastAnswer(`● Connected.\nDiagnostic: ${passwordOnly}\n─────`)).toBe("Connected.");
+});
+
+test("redact a password-only URL from a status message", () => {
+  expect(statusText(`Connected.\nDiagnostic: ${passwordOnly}`)).toBe("Connected.");
+});
 
 test("drop the prompt box and cap the answer without splitting an emoji", () => {
   expect(lastAnswer("╭─────╮\n│ >   │\n╰─────╯")).toBe("");
