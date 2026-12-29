@@ -191,8 +191,13 @@ func begin() -> void:
 	_owner = key
 	notice.hide()
 	seated_panel.set_resize_pending_grant(_id.is_empty())
-	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
-	# The companion queues this until the grant is verified, saving a roundtrip.
+	var request := {"v":1, "type":"terminal.begin", "agent_key":key}
+	var grid := _active_target_grid()
+	if grid != Vector2i.ZERO:
+		request["cols"] = grid.x
+		request["rows"] = grid.y
+	_session.link.send(request)
+	# Keep the immediate resize for the Ovis path; hc starts at the requested size.
 	_request_resize(true)
 
 

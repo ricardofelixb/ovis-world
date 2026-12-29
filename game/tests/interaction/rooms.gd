@@ -453,6 +453,8 @@ func _visit_carrel(desk: Node3D) -> void:
 	assert(session.focused_agent_key == "lead08" and controls.pointer.active == target)
 	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
 		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize")
+	assert(str(peer.frames[1].get("cols")) == str(peer.frames[2].cols)
+		and str(peer.frames[1].get("rows")) == str(peer.frames[2].rows))
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
 	root.push_input(held)
 	_press(KEY_ENTER, JOY_BUTTON_A)
