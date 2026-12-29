@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { mock } from "node:test";
 import { connectHc } from "../../src/hc/client";
 import { HcRoster, type Terminal } from "../../src/hc/roster";
 import { hcSpeech } from "../../src/hc/speech";
@@ -9,7 +10,7 @@ import { stubEngine, until } from "../voice/fake-engine";
 
 const key = "conv:remote:t1", address = "remote/t1", prompt = "How do the dials work?";
 
-async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs = 5000) {
+async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: number) {
   const owner = new AbortController();
   const frames: Record<string, unknown>[] = [], spoken: string[] = [], packets: Buffer[] = [];
   let world = emptyWorld(), seq = 0, screen = `❯ ${prompt}\n● Turn them slowly.\nToken ghp_not_a_real_secret\n─────`, readGate: Promise<unknown> | undefined;
@@ -47,6 +48,23 @@ test("speech waits for a later turn, reads no history, and redacts credentials",
   expect(f.calls.filter(c => c.method === "terminal.read").map(c => c.params)).toEqual([{ terminal: address, lines: 0 }]);
   expect(f.spoken).toEqual(["Turn them slowly."]);
   expect(f.packets.length).toBeGreaterThan(0);
+});
+
+test("Talk speaks after a three-minute turn with the default wait", async () => {
+  await using f = await fixture();
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    f.answer();
+    f.update("status", { status: { state: "working" } });
+    mock.timers.tick(3 * 60 * 1000);
+    expect(f.frames).toEqual([]);
+    f.update("status", { status: { state: "done" } });
+    f.update("turn", { turn: 3, state: "done" });
+  } finally {
+    mock.timers.reset();
+  }
+  expect(await f.done()).toMatchObject({ text: "Turn them slowly.", final: true });
+  expect(f.spoken).toEqual(["Turn them slowly."]);
 });
 
 test("speech sees a turn that arrived before the send acknowledgement", async () => {
