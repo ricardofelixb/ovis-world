@@ -19,7 +19,8 @@ function setup(id = "local") {
     events.push(event);
     world = reduce(world, event, { readOnly: true }).model;
   });
-  return { roster, events, world: () => world };
+  return { roster, events, world: () => world,
+    publish: (event: OvisEvent) => { world = reduce(world, event, { readOnly: true }).model; } };
 }
 const event = (seq: number, type: string, terminal: string, data: unknown) => ({ seq, type, terminal, data });
 
@@ -70,7 +71,7 @@ test("keeps native addresses distinct, publishes path-free rows and no unmigrate
   expect(Object.keys(world().agents)).toEqual(["conv:ssh-box:t7", "conv:rohan:t7"]);
   expect(world().agents["conv:rohan:t7"]).toMatchObject({ terminalId: "t7:123", workspaceLabel: "orchard", attention: "blocked",
     finish: { epoch: "123", id: 3 }, target: { binding: "t7:123" } });
-  expect(world().agents["conv:rohan:t7"]!.capabilities).toEqual({ view: true, send: false, seen: false, speak: false, dictate: false });
+  expect(world().agents["conv:rohan:t7"]!.capabilities).toEqual({ view: true, send: false, seen: true, reply_final: true, speak: false, dictate: false });
   expect(world().machines.rohan?.drive).toBeTrue();
   expect(JSON.stringify(events)).not.toContain("/private");
   roster.apply(event(6, "size", "rohan/t7", { cols: 90, rows: 20 }));
@@ -86,6 +87,35 @@ test("turn events update the finish without changing the terminal lifecycle", ()
   roster.apply(event(1, "turn", "t7", { turn: 4, state: "done" }));
   expect(roster.terminal("local", "t7")?.state).toBe("live");
   expect(world().agents["conv:local:t7"]).toMatchObject({ freshness: "live", finish: { id: 4 } });
+});
+
+test("publish one finish on the turn event, and keep local marks scoped to its instance and machine", () => {
+  const { roster, world, publish } = setup();
+  const get = (machine = "local") => world().agents[`conv:${machine}:t7`]!;
+  roster.start({ seq: 0, terminals: [agent("t7"), agent("rohan/t7", { status: { state: "done" } })] },
+    [{ name: "rohan", state: "connected" }]);
+  roster.apply(event(1, "status", "t7", { status: { state: "done" } }));
+  expect(get().attention).not.toBe("done");
+  roster.apply(event(2, "turn", "t7", { turn: 4 }));
+  expect(get()).toMatchObject({ attention: "done", finish: { id: 4 } });
+  publish({ kind: "seen", at: 0, finishes: [get("rohan").finish!] });
+  expect(get().attention).toBe("done");
+  publish({ kind: "seen", at: 0, finishes: [get().finish!] });
+  expect(get()).toMatchObject({ attention: "idle", finishSeen: true });
+  roster.apply(event(3, "labels", "t7", { labels: { "herdr.seen": "4" } }));
+  roster.missed({ seq: 4, terminals: [agent("t7", { turn: 4, status: { state: "idle" } })] });
+  expect(get()).toMatchObject({ attention: "idle", finishSeen: true });
+  roster.apply(event(5, "status", "t7", { status: { state: "working" } }));
+  roster.apply(event(6, "status", "t7", { status: { state: "idle" } }));
+  expect(get().attention).not.toBe("done");
+  roster.apply(event(7, "turn", "t7", { turn: 5 }));
+  expect(get()).toMatchObject({ attention: "done", finish: { id: 5 } });
+  roster.apply(event(8, "labels", "t7", { labels: { "herdr.seen": "5" } }));
+  expect(get().attention).toBe("idle");
+  roster.apply(event(9, "labels", "t7", { labels: {} }));
+  expect(get().attention).toBe("done");
+  roster.apply(event(10, "restarted", "t7", agent("t7", { created_ms: 987, status: { state: "done" } })));
+  expect(get()).toMatchObject({ attention: "done", terminalId: "t7:987" });
 });
 
 test("replaces on missed and repeated created; ignores stale sequence values", () => {
