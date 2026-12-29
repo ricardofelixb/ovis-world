@@ -3,7 +3,7 @@ import { configuredHost, configuredVoice } from "./ovis/connect";
 import { deskCard } from "./ipc/card";
 import { dismissAgent } from "./ipc/dismiss";
 import { hireDesk } from "./ipc/hire";
-import { startIpc } from "./ipc/server";
+import { startIpc, type DeskAction } from "./ipc/server";
 import { usageReader } from "./ipc/usage";
 import { voiceControl } from "./ipc/voices";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
@@ -37,7 +37,7 @@ void offline.stopLeftoversLocal();
 // Only an exit event stops the engine, and a signal alone doesn't cause one.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));
 let card: ReturnType<typeof deskCard> | undefined;
-let sample: ReturnType<typeof voicePreview> | undefined;
+let deskAction: ((msg: DeskAction) => void) | undefined;
 let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 let usage: ReturnType<typeof usageReader> | undefined;
@@ -86,9 +86,18 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     activity?.();
   }
   dismiss = dismissAgent(config, send, signal, () => world, publish);
-  sample = voicePreview(engine, signal, send, binary);
+  const sample = voicePreview(engine, signal, send, binary);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
     preview?.shared, () => activity?.());
+  deskAction = card?.action ?? (msg => {
+    if (!useOvis) switch (msg.type) {
+      case "terminal.begin": case "terminal.end": case "terminal.key": case "terminal.wheel": case "terminal.resize": case "terminal.scroll":
+        return terminal?.action(msg);
+      case "image.paste":
+        return send({ type: "image.end", clip_id: msg.id, error: "Image paste is not available for this terminal." });
+    }
+    sample.action(msg);
+  });
   snapshot();
   // The engine can be installed or removed at any time, also by another World.
   function syncSpeech() {
@@ -117,13 +126,8 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   focusedKey = key;
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish), msg => {
-  switch (msg.type) {
-    case "terminal.begin": case "terminal.end": case "terminal.key": case "terminal.wheel": case "terminal.resize": case "terminal.scroll":
-      if (!useOvis) return terminal?.action(msg);
-  }
-  (card ?? sample)?.action(msg);
-}, msg => hire?.(msg), msg => dismiss?.(msg),
+}, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish),
+msg => deskAction?.(msg), msg => hire?.(msg), msg => dismiss?.(msg),
 msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg => voices?.action(msg), msg => files?.(msg),
 msg => void notes?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
