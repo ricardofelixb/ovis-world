@@ -17,7 +17,7 @@ async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<vo
 }
 
 async function setup() {
-  const state = { run: "ok", wait: "idle", send: "ok", installed: true, folderError: false };
+  const state = { run: "ok", address: "remote/t9", wait: "idle", send: "ok", installed: true, folderError: false };
   const hc = await fakeHc({ onCall({ id, method, params }, peer) {
     const p = params as { on?: string; argv: string[]; terminal: string };
     if (method === "machine.exec") {
@@ -31,7 +31,7 @@ async function setup() {
     } else if (method === "terminal.run") {
       if (state.run === "lost") peer.destroy();
       else if (state.run === "failed") peer.write(frame(0, 0, JSON.stringify({ id, error: { data: { kind: "spawn_failed" } } })));
-      else peer.write(rpc(id, { ...lead("remote/t9"), cwd: (params as { cwd: string }).cwd,
+      else peer.write(rpc(id, { ...lead(state.address), cwd: (params as { cwd: string }).cwd,
         reason: state.run === "pending" ? "spawn_pending" : null }));
     } else if (method === "terminal.wait") {
       peer.write(rpc(id, { terminal: p.terminal, status: state.wait, ended: state.wait !== "timeout", reason: state.wait === "timeout" ? "timeout" : "status" }));
@@ -76,6 +76,13 @@ test("hire qualifies the remote address, uses the space folder, and sends one as
     no_parent: true, labels: { "herdr.space": "lab" } }]);
   expect(f.calls("terminal.wait")).toEqual([{ terminal: "remote/t9", timeout: 60 }]);
   expect(f.calls("terminal.send")).toEqual([{ terminal: "remote/t9", text: room.first_message, if: "idle" }]);
+}));
+
+test("a done agent can receive an assignment at a lettered native address", () => fixture(async f => {
+  f.state.address = "remote/t1b";
+  f.state.wait = "done";
+  expect(await f.actions.hire(f.signal, await f.offered(), room)).toMatchObject({ pane_id: "t1b", message_state: "sent" });
+  expect(f.calls("terminal.send")).toEqual([{ terminal: "remote/t1b", text: room.first_message }]);
 }));
 
 test("a new folder uses the roster's folder id and no layout label", () => fixture(async f => {
