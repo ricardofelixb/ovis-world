@@ -6,7 +6,7 @@ import type { PreviewRequest } from "../ovis/preview";
 import type { PullsRequest } from "../ovis/pulls";
 import type { UsageRequest } from "./usage";
 import type { VoicesRequest } from "./voices";
-import type { TerminalAction } from "../terminal/input";
+import { validTerminalGrid, type TerminalAction } from "../terminal/input";
 import { SPEECH_VOICES, type SpeechVoice } from "../voice/speech";
 import type { ServerWebSocket } from "bun";
 
@@ -27,9 +27,6 @@ export type DeskAction = TerminalAction | { type: "speech.stop" }
 const pngMagic = Buffer.from("89504e470d0a1a0a", "hex");
 const MAX_VOICE_CLIP_BYTES = 60 + 300 * 32000;
 const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffffff;
-const validGrid = (cols?: number, rows?: number) => cols !== undefined && rows !== undefined &&
-  Number.isSafeInteger(cols) && cols >= 1 && cols <= 1000 &&
-  Number.isSafeInteger(rows) && rows >= 1 && rows <= 500 && cols * rows <= 50000;
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
@@ -177,7 +174,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (msg.type === "terminal.scroll" && !Number.isSafeInteger(msg.lines)) break;
             if ((msg.type === "terminal.resize" ||
               (msg.type === "terminal.begin" && (msg.cols !== undefined || msg.rows !== undefined))) &&
-              !validGrid(msg.cols, msg.rows)) break;
+              !validTerminalGrid(msg.cols, msg.rows)) break;
             const begin = msg.type === "voice.begin" || msg.type === "image.begin";
             if ((msg.type === "terminal.key" || msg.type === "terminal.wheel" || begin) &&
               (typeof msg.input_id !== "string" || !msg.input_id)) break;

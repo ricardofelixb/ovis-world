@@ -624,7 +624,11 @@ export class TerminalScreen {
     this.timer = undefined;
   }
 
-  geometry(cols: number, rows: number, fixed = false, resized = false) {
+  observedGeometry(cols: number, rows: number) {
+    this.geometry(cols, rows, true, false, true);
+  }
+
+  geometry(cols: number, rows: number, fixed = false, resized = false, authoritative = false) {
     if (this.parked) {
       // Rebuild scrollback from the new replay, without clearing the viewer.
       this.reset();
@@ -640,7 +644,7 @@ export class TerminalScreen {
         this.engine.resize(cols, rows, CELL_W, CELL_H);
         this.modesDirty = true;
         this.gridDirty = true;
-        this.armResize();
+        if (!authoritative) this.armResize();
       } else if (fixed === this.fixed) return;
       if (!this.waiting || hadTimer) this.schedule();
     } else {
@@ -961,6 +965,10 @@ export class TerminalScreen {
     const modes = this.inputModes();
     const grid = this.liveGrid();
     return encodeTerminalWheel(modes, msg, this.cols, this.rows, grid.cols, grid.rows, CELL_W, CELL_H);
+  }
+
+  status(message: string) {
+    this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message });
   }
 
   clear(message?: string) {

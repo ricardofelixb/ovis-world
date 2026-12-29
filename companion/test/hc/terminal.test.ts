@@ -6,6 +6,7 @@ import { HcRoster, type Terminal } from "../../src/hc/roster";
 import { hcDesk } from "../../src/hc/terminal";
 import { emptyWorld, reduce } from "../../src/model";
 import { focusedTerminal } from "../../src/terminal/focus";
+import type { CompactRun } from "../../src/terminal/screen";
 import { fakeHc, frame, rpc, type Request } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 
@@ -37,7 +38,8 @@ async function desk(term = fixture, machines: { name: string; state: string }[] 
     return req.params;
   }
   const grid = (cols: number, rows: number, fixed: boolean, text: string) => frames.find(f =>
-    f.type === "desk.terminal.grid" && f.cols === cols && f.rows === rows && Boolean(f.fixed) === fixed && JSON.stringify(f.runs).includes(text));
+    f.type === "desk.terminal.grid" && f.cols === cols && f.rows === rows && Boolean(f.fixed) === fixed &&
+    (f.runs as CompactRun[][]).some(row => row.map(([, text]) => text).join("").includes(text)));
   const data = () => fake.controls.filter(f => f.kind === 0).map(f => f.payload.toString());
   const begin = (cols?: number, rows?: number) => focus.action(cols && rows ?
     { type: "terminal.begin", agent_key: key, cols, rows } : { type: "terminal.begin", agent_key: key });
@@ -52,13 +54,13 @@ async function desk(term = fixture, machines: { name: string; state: string }[] 
 test("a passive desk applies split resize and paint in order and sends only credit and close", async () => {
   const d = await desk();
   try {
-    const bytes = Buffer.from("Watching 🐑");
+    const bytes = Buffer.from("Watching🐑");
     const resize = frame(2, 3, gridBytes(200, 120));
     expect(await d.reply(0, true, resize.subarray(0, 7))).toMatchObject({ terminal: "t1", cols: 200, rows: 120, observe: true, resize_notifications: true });
     expect(d.fake.calls[0]!.params).toMatchObject({ resize_notifications: true });
     const peer = d.attaches[0]!.peer;
     peer.write(Buffer.concat([resize.subarray(7), frame(2, 0, bytes.subarray(0, -2)), frame(2, 0, bytes.subarray(-2))]));
-    await until(() => d.grid(200, 120, true, "Watching 🐑"), 300);
+    await until(() => d.grid(200, 120, true, "Watching🐑"), 300);
     peer.write(Buffer.concat([frame(2, 3, gridBytes(100, 30)), frame(2, 0, "\x18\x1b[2J\x1b[HSmaller")]));
     await until(() => d.grid(100, 30, true, "Smaller"));
     d.resize(99, 44);
@@ -66,7 +68,7 @@ test("a passive desk applies split resize and paint in order and sends only cred
     d.blur();
     await until(() => d.fake.controls.some(f => f.kind === 2));
     expect(d.fake.controls.map(f => f.kind)).toEqual([1, 1, 1, 2]);
-    expect(d.fake.controls.slice(0, 2).reduce((sum, f) => sum + f.payload.readUInt32LE(), 0)).toBe(bytes.length);
+    expect(d.fake.controls.slice(0, 2).map(f => f.payload.readUInt32LE())).toEqual([bytes.length - 4, 4]);
   } finally { await d.close(); }
 });
 

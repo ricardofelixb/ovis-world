@@ -7,6 +7,9 @@ export type TerminalWheel = {
   shift: boolean; ctrl: boolean; alt: boolean;
 };
 export type TerminalGrid = { cols: number; rows: number };
+export const validTerminalGrid = (cols?: number, rows?: number) => cols !== undefined && rows !== undefined &&
+  Number.isSafeInteger(cols) && cols >= 1 && cols <= 1000 &&
+  Number.isSafeInteger(rows) && rows >= 1 && rows <= 500 && cols * rows <= 50000;
 export type TerminalResize = { type: "terminal.resize"; agent_key: string } & TerminalGrid;
 export type TerminalBegin = { type: "terminal.begin"; agent_key: string } &
   (TerminalGrid | { cols?: never; rows?: never });

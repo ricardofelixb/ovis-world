@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
-import { focusedTerminal } from "../../src/terminal/focus";
+import { focusedOvisTerminal as focusedTerminal } from "../fake-ovis/focused-terminal";
 import { startFakeOvis } from "../fake-ovis";
 import { transcription } from "../fake-ovis/voice";
 import { stubEngine, withSpeech } from "./fake-engine";

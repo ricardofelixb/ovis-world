@@ -129,7 +129,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
-  | { kind: "dismiss"; key: string; machineId: string; paneId: string; terminalId: string }
+  | { kind: "dismiss"; key: string; machineId: string; paneId: string; terminalId: string; closed?: true }
   | { kind: "forgetMachine"; machineId: string }
 );
 
@@ -309,7 +309,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     ...(row.resting ? statusOf("idle", false) : statusOf(row.status, pending, row.turn, row.labels)),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
-    capabilities: readOnly ? { send: false, view: false, seen: false, speak: false, dictate: false } : {
+    capabilities: readOnly ? { send: false, view: !!machine.observeAck, seen: false, speak: false, dictate: false } : {
       send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
       reply_final: !!reader,

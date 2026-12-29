@@ -6,7 +6,7 @@ import { speech } from "../fake-ovis/voice";
 import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { deskCard } from "../../src/ipc/card";
 import { speechChunks, speechText } from "../../src/voice/speech";
-import { focusedTerminal } from "../../src/terminal/focus";
+import { focusedOvisTerminal as focusedTerminal } from "../fake-ovis/focused-terminal";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
 import { testProfile } from "../profile";
