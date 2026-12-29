@@ -30,7 +30,7 @@ async function desk(term = fixture, machines: { name: string; state: string }[] 
   });
   const focus = focusedTerminal(hcDesk(() => ({ client, roster })), f => frames.push(f), () => false);
   roster.start({ seq: 0, terminals: [term] }, machines);
-  focus(world, term.address.includes("/") ? `conv:${term.address.replace("/", ":")}` : key);
+  focus(world, term.address.includes("/") ? `conv:hc:${term.address.replace("/", ":")}` : key);
   async function reply(index: number, confirmation: boolean, ...paint: Buffer[]) {
     await until(() => attaches[index]);
     const { req, peer } = attaches[index]!;

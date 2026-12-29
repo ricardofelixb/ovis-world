@@ -65,7 +65,7 @@ test("no config: waits for a private core, streams patches and starts over on re
     expect(client.frames[0]?.type).toBe("welcome");
     const joined = () => client.frames.findLast(f => f.type === "world.snapshot");
     const key = "conv:local:t7";
-    expect(Object.keys(joined()?.agents ?? {})).toEqual([key, "conv:rohan:t7"]);
+    expect(Object.keys(joined()?.agents ?? {})).toEqual([key, "conv:hc:rohan:t7"]);
     expect(JSON.stringify(joined())).not.toContain("/private/");
     expect(hc.calls.map(c => c.method)).toEqual(["hello", "events.subscribe", "machine.list", "doc.get", "doc.get"]);
     expect(hc.calls[1]?.params).toEqual({});
@@ -157,7 +157,7 @@ test("a delayed machine poll cannot undo a remote line loss", async () => {
     const replyToPoll = await stalePoll.promise;
     hc.notify(update(1, "removed", "rohan/t7", {}));
     await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some(op =>
-      op.key === "conv:rohan:t7" && op.op === "put" && op.value.freshness === "stale")));
+      op.key === "conv:hc:rohan:t7" && op.op === "put" && op.value.freshness === "stale")));
     expect(lists).toBe(3);
     const mark = client.frames.length;
     replyToPoll();
@@ -166,7 +166,7 @@ test("a delayed machine poll cannot undo a remote line loss", async () => {
     hc.notify(update(3, "created", "t9", terminal("t9", "claude")));
     await until(() => client.frames.slice(mark).some(f => f.type === "world.patch" && f.ops.some(op => op.key === "conv:local:t9")));
     expect(client.frames.slice(mark).filter(f => f.type === "world.patch").flatMap(f => f.ops).map(op => op.key))
-      .not.toContain("conv:rohan:t7");
+      .not.toContain("conv:hc:rohan:t7");
   } finally { await hc.close(); }
 }, 9000);
 
@@ -190,7 +190,7 @@ process.stdin.pipe(peer); peer.pipe(process.stdout);
       await using client = await world(dir.path, env);
       await until(() => client.state() === "connected");
       expect(await Bun.file(args).json()).toEqual(["-T", "-o", "BatchMode=yes", "build-box", "hc", "connect"]);
-      expect(client.frames.findLast(f => f.type === "world.snapshot")?.agents["conv:build-box:t7"]).toBeDefined();
+      expect(client.frames.findLast(f => f.type === "world.snapshot")?.agents["conv:hc:build-box:t7"]).toBeDefined();
     }
     {
       await using client = await world(dir.path, { ...env, TEST_FAIL: "1" });

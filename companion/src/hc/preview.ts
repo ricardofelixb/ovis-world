@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Send } from "../ipc/server";
 import type { WorldModel } from "../model";
-import { clipPreview, lastAnswer, statusText } from "./screen-text";
+import { clipPreview, lastAnswer, lastPrompt, recentSteps, statusText } from "./screen-text";
 import type { HcTerminals } from "./terminal";
 
 export type PreviewRequest = { id: string; agent_key: string };
@@ -21,12 +21,18 @@ export function hcPreviews(connection: () => HcTerminals | undefined, send: Send
       if (connection()?.client !== scope.client || !live || live.created_ms !== terminal.created_ms || current.freshness !== "live"
         || current.parentKey || current.finish?.id !== agent.finish?.id || current.attention !== agent.attention) return send(base);
       const conversation = createHash("sha256").update(JSON.stringify([agent.machineId, agent.terminalId])).digest("hex");
+      const prompt = lastPrompt(screen.text);
+      const answer = lastAnswer(screen.text);
+      const msg = statusText(live.status?.msg);
+      const preview = { ...base, conversation, ...(prompt && { prompt }) };
       if (current.attention === "working") {
-        const step = (statusText(live.status?.title) || statusText(live.status?.msg)).slice(0, 80).replace(/\p{Cs}/gu, "");
-        send({ ...base, conversation, work: { steps: step ? [step] : [] } });
+        const title = statusText(live.status?.title);
+        const steps = [...new Set([title, msg].map(text => clipPreview(text, 80)).filter(Boolean))];
+        steps.push(...recentSteps(screen.text).filter(step => !steps.includes(step)).slice(-(3 - steps.length)));
+        send({ ...preview, text: clipPreview(msg || answer), work: { steps, since: live.status_ms ?? undefined } });
       } else {
-        const text = lastAnswer(screen.text) || clipPreview(statusText(live.status?.msg));
-        send({ ...base, conversation, text, ...(current.attention === "done" && { final: true }) });
+        const text = answer || clipPreview(msg);
+        send({ ...preview, text, ...(current.attention === "done" && { final: true }) });
       }
     } catch { if (!owner.aborted) send(base); }
   };

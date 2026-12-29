@@ -4,6 +4,7 @@ import { discoverHc } from "../../src/hc/discovery";
 import { fakeHc, frame, rpc } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 import { agentKind } from "../../src/hc/agents";
+import { readRooms } from "../../src/hc/rooms";
 import { emptyWorld, reduce, type WorldEvent } from "../../src/model";
 
 export const agent = (address: string, fields: Partial<Terminal> = {}): Terminal => ({
@@ -67,18 +68,51 @@ test("keeps native addresses distinct, publishes path-free rows and no unmigrate
     agent("t8", { status: null, foreground: { name: "sleep", argv: ["sleep"] } }), agent("t9", { state: "finished" })] },
   [{ name: "rohan", state: "connected" }]);
   expect(roster.terminal("ssh-box", "t7")?.address).toBe("t7");
-  expect(roster.terminal("rohan", "t7")?.address).toBe("rohan/t7");
-  expect(Object.keys(world().agents)).toEqual(["conv:ssh-box:t7", "conv:rohan:t7"]);
-  expect(world().agents["conv:rohan:t7"]).toMatchObject({ terminalId: "t7:123", workspaceLabel: "orchard", attention: "blocked",
+  expect(roster.terminal("hc:rohan", "t7")?.address).toBe("rohan/t7");
+  expect(Object.keys(world().agents)).toEqual(["conv:ssh-box:t7", "conv:hc:rohan:t7"]);
+  expect(world().agents["conv:hc:rohan:t7"]).toMatchObject({ terminalId: "t7:123", workspaceLabel: "orchard", attention: "blocked",
     finish: { epoch: "123", id: 3 }, target: { binding: "t7:123" } });
-  expect(world().agents["conv:rohan:t7"]!.capabilities).toEqual({ view: true, send: false, seen: true, reply_final: true, speak: false, dictate: false });
-  expect(world().machines.rohan?.drive).toBeTrue();
+  expect(world().agents["conv:hc:rohan:t7"]!.capabilities).toEqual({ view: true, send: false, seen: true, reply_final: true, speak: false, dictate: false });
+  expect(world().machines["hc:rohan"]?.drive).toBeTrue();
   expect(JSON.stringify(events)).not.toContain("/private");
   roster.apply(event(6, "size", "rohan/t7", { cols: 90, rows: 20 }));
   roster.apply(event(7, "status", "rohan/t7", { status: { state: "error", app: "codex" } }));
   expect(events).toHaveLength(1);
   roster.apply(event(8, "status", "rohan/t7", { status: { state: "done", app: "codex" } }));
-  expect(events.at(-1)).toMatchObject({ kind: "roster", machine: { id: "rohan" } });
+  expect(events.at(-1)).toMatchObject({ kind: "roster", machine: { id: "hc:rohan" } });
+});
+
+test("publish machine names separately from World IDs without changing hc routing", () => {
+  let world = emptyWorld();
+  const roster = new HcRoster("local", "local", event => { world = reduce(world, event).model; });
+  roster.start({ seq: 0, terminals: [agent("t7"), agent("vps/t7"), agent("local/t7")] },
+    ["vps", "local"].map(name => ({ name, state: "connected" })));
+  expect(Object.values(world.machines).map(({ id, name }) => [id, name])).toEqual([
+    ["hc:local", "local"], ["hc:vps", "vps"], ["hc:hc:local", "local"],
+  ]);
+  expect(roster.terminal("hc:local", "t7")?.address).toBe("t7");
+  expect(roster.terminal("hc:vps", "t7")?.address).toBe("vps/t7");
+  expect(roster.terminal("hc:hc:local", "t7")?.address).toBe("local/t7");
+});
+
+test("publishes safe pane titles and tab names from the machine's Herdr layout", () => {
+  const { roster, world } = setup();
+  const pane = (terminal: string, title?: string) => ({ type: "block", title, content: { terminal } });
+  const doc = readRooms({ spaces: [{ id: "garden", tabs: [
+    { id: "split", name: "Shared tab", root: { type: "row", children: [
+      pane("t1", "Clock repair"), pane("t2", " "), pane("t3"), pane("t4", "/private/path"), pane("t5", "t5"), pane("t6", "local"),
+    ] } },
+    { id: "solo", name: "Solo tab", root: pane("t7") },
+    { id: "named-solo", name: "Other tab", root: pane("t8", "Named pane") },
+  ] }] });
+  const onSplit = { "herdr.tab": "split" };
+  roster.start({ seq: 0, terminals: [agent("t1", { labels: onSplit }), agent("t2", { labels: onSplit }),
+    ...[3, 4, 5, 6, 7, 8].map(n => agent(`t${n}`)), agent("rohan/t1"),
+  ] }, [{ name: "rohan", state: "connected" }], new Map([[undefined, doc]]));
+  const name = (id: number) => world().agents[`conv:local:t${id}`]?.paneName;
+  expect([name(1), name(2), name(7), name(8)]).toEqual(["Clock repair", "Shared tab", "Solo tab", "Named pane"]);
+  for (const id of [3, 4, 5, 6]) expect(name(id)).toBeUndefined();
+  expect(world().agents["conv:hc:rohan:t1"]?.paneName).toBeUndefined();
 });
 
 test("turn events update the finish without changing the terminal lifecycle", () => {
@@ -98,7 +132,7 @@ test("publish one finish on the turn event, and keep local marks scoped to its i
   expect(get().attention).not.toBe("done");
   roster.apply(event(2, "turn", "t7", { turn: 4 }));
   expect(get()).toMatchObject({ attention: "done", finish: { id: 4 } });
-  publish({ kind: "seen", at: 0, finishes: [get("rohan").finish!] });
+  publish({ kind: "seen", at: 0, finishes: [get("hc:rohan").finish!] });
   expect(get().attention).toBe("done");
   publish({ kind: "seen", at: 0, finishes: [get().finish!] });
   expect(get()).toMatchObject({ attention: "idle", finishSeen: true });
@@ -142,13 +176,13 @@ test("forgetting a machine removes its floor and desks even after line loss", ()
   const shire = { name: "shire", state: "unreachable" };
   roster.updateMachines([{ name: "rohan", state: "unreachable" }, { name: "gondor", state: "connected" }, shire]);
   roster.apply(event(1, "removed", "rohan/t7", {}));
-  expect(world().agents["conv:rohan:t7"]?.freshness).toBe("stale");
+  expect(world().agents["conv:hc:rohan:t7"]?.freshness).toBe("stale");
   roster.updateMachines([shire]);
   roster.apply(event(2, "removed", "gondor/t7", {}));
   roster.apply(event(3, "created", "gondor/t8", agent("gondor/t8")));
-  expect(Object.keys(world().agents)).toEqual(["conv:local:t7", "conv:shire:t7"]);
-  expect(Object.keys(world().machines)).toEqual(["local", "shire"]);
-  expect(world().agents["conv:shire:t7"]?.freshness).toBe("stale");
+  expect(Object.keys(world().agents)).toEqual(["conv:local:t7", "conv:hc:shire:t7"]);
+  expect(Object.keys(world().machines)).toEqual(["local", "hc:shire"]);
+  expect(world().agents["conv:hc:shire:t7"]?.freshness).toBe("stale");
 });
 
 test("distinguishes a disconnected machine and lost program from an exit", () => {
@@ -156,11 +190,11 @@ test("distinguishes a disconnected machine and lost program from an exit", () =>
   roster.start({ seq: 0, terminals: [agent("t7"), agent("rohan/t7")] }, [{ name: "rohan", state: "connected" }]);
   roster.updateMachines([{ name: "rohan", state: "unreachable" }]);
   roster.apply(event(1, "removed", "rohan/t7", {}));
-  expect(world().agents["conv:rohan:t7"]?.freshness).toBe("stale");
+  expect(world().agents["conv:hc:rohan:t7"]?.freshness).toBe("stale");
   expect(events.some(e => e.kind === "dismiss")).toBe(false);
   roster.missed({ seq: 1, terminals: [agent("t7", { turn: 4 })] });
-  expect(world().machines.rohan).toMatchObject({ state: "disconnected", freshness: "stale" });
-  expect(world().agents["conv:rohan:t7"]).toMatchObject({ freshness: "stale", target: null });
+  expect(world().machines["hc:rohan"]).toMatchObject({ state: "disconnected", freshness: "stale" });
+  expect(world().agents["conv:hc:rohan:t7"]).toMatchObject({ freshness: "stale", target: null });
   roster.apply(event(2, "lost", "t7", { reason: "holder_lost" }));
   roster.apply(event(3, "status", "t7", { status: { state: "idle" } }));
   expect(roster.terminal("local", "t7")).toBeUndefined();
@@ -185,15 +219,15 @@ test("helpers follow same-machine shell ancestry to the nearest agent and share 
     shell("rohan/t13", "t14"), shell("rohan/t14", "rohan/t13"), agent("rohan/t15", { parent: "t13" }),
   ] }, [{ name: "rohan", state: "connected" }]);
   const get = (id: string) => world().agents[`conv:${id}`];
-  expect(get("rohan:t10")).toMatchObject({ parentKey: "conv:rohan:t7", workspaceId: "remote", workspaceLabel: "remote" });
-  expect(get("rohan:t11")).toMatchObject({ parentKey: "conv:rohan:t10", workspaceId: "remote" });
-  expect(get("rohan:t7")?.helpers).toEqual(["conv:rohan:t10"]);
+  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: "conv:hc:rohan:t7", workspaceId: "space:remote", workspaceLabel: "orchard" });
+  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "space:remote" });
+  expect(get("hc:rohan:t7")?.helpers).toEqual(["conv:hc:rohan:t10"]);
   expect(get("local:t7")?.helpers).toEqual([]);
   expect(get("local:t12")?.parentKey).toBeNull();
-  expect(get("rohan:t15")?.parentKey).toBeNull();
+  expect(get("hc:rohan:t15")?.parentKey).toBeNull();
   roster.apply(event(1, "removed", "rohan/t7", {}));
-  expect(get("rohan:t10")).toMatchObject({ parentKey: null, workspaceId: "child" });
-  expect(get("rohan:t11")).toMatchObject({ parentKey: "conv:rohan:t10", workspaceId: "child" });
+  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: null, workspaceId: "space:child" });
+  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "space:child" });
 });
 
 const rest = { name: "bash", argv: ["/bin/bash", "/home/test/alma-rest.sh"] };
@@ -293,17 +327,17 @@ test("read-only discovery keeps the document room when a connected machine is re
     hc.notify({ method: "event", params: event(seq, type, terminal, data) });
   };
   try {
-    await until(() => world.agents["conv:rohan:t7"]);
-    expect(world.agents["conv:rohan:t7"]?.workspaceLabel).toBe("Garden");
+    await until(() => world.agents["conv:hc:rohan:t7"]);
+    expect(world.agents["conv:hc:rohan:t7"]?.workspaceLabel).toBe("Garden");
     name = "mark";
     send(1, "removed", "rohan/t7");
     send(2, "created", "mark/t7", agent("mark/t7"));
     // Another machine refresh under the same name must not read its document again.
     send(3, "removed", "mark/t8");
     send(4, "created", "mark/t9", agent("mark/t9"));
-    await until(() => world.agents["conv:mark:t9"]);
-    expect(world.agents["conv:mark:t7"]?.workspaceLabel).toBe("Garden");
-    expect(world.agents["conv:rohan:t7"]).toBeUndefined();
+    await until(() => world.agents["conv:hc:mark:t9"]);
+    expect(world.agents["conv:hc:mark:t7"]?.workspaceLabel).toBe("Garden");
+    expect(world.agents["conv:hc:rohan:t7"]).toBeUndefined();
     expect(hc.calls.filter(call => call.method === "doc.get").map(call => call.params)).toEqual([
       { name: "herdr-app" }, { name: "herdr-app", on: "rohan" }, { name: "herdr-app", on: "mark" },
     ]);
@@ -315,7 +349,7 @@ test("read-only discovery keeps the document room when a connected machine is re
 });
 
 test("read-only grouping reads once at connect, on matching remote doc changes and after missed", async () => {
-  const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { labels: { "herdr.space": "fallback" } }),
+  const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { cwd: "", labels: { "herdr.space": "fallback" } }),
     agent("rohan/t9", { labels: { "herdr.tab": "tab-garden" } })];
   const machines = [{ name: "rohan", state: "connected" }, { name: "shire", state: "unreachable" }];
   const docs = new Map<string | undefined, unknown>([[undefined, garden("Garden")], ["rohan", garden("Remote")]]);
@@ -341,24 +375,24 @@ test("read-only grouping reads once at connect, on matching remote doc changes a
   try {
     await until(() => state === "connected");
     expect(reads()).toEqual([local, remote]);
-    expect([label("local:t7"), label("local:t8"), label("rohan:t7"), label("rohan:t9")])
+    expect([label("local:t7"), label("local:t8"), label("hc:rohan:t7"), label("hc:rohan:t9")])
       .toEqual(["Garden", "Garden", "Remote", "Remote"]);
     docs.set("rohan", garden("Remote renamed"));
     docEvent(1, "other-app");
     docEvent(2, "herdr-app");
-    await until(() => label("rohan:t9") === "Remote renamed");
+    await until(() => label("hc:rohan:t9") === "Remote renamed");
     expect(reads()).toEqual([local, remote, remote]);
     expect(label("local:t7")).toBe("Garden");
     failRemote = true;
     docEvent(3, "herdr-app");
-    await until(() => label("rohan:t7") === "fallback");
-    expect(label("rohan:t9")).toBe("orchard");
+    await until(() => label("hc:rohan:t7") === "fallback");
+    expect(label("hc:rohan:t9")).toBe("orchard");
     failRemote = false;
     docs.set(undefined, garden("Local after missed"));
     docs.set("rohan", { spaces: "unrecognized" });
     hc.notify({ method: "missed", params: { seq: 4, terminals } });
     await until(() => label("local:t7") === "Local after missed");
-    expect(label("rohan:t7")).toBe("fallback");
+    expect(label("hc:rohan:t7")).toBe("fallback");
     expect(reads()).toEqual([local, remote, remote, remote, local, remote]);
     expect(seen.at(-1)?.kind).toBe("snapshot");
     expect(hc.calls.map(call => call.method)).toEqual([

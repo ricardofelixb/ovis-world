@@ -76,21 +76,21 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
       [{ name: "peer", state: "connected" }], new Map([["peer", doc("/remote/checkout")]]));
     const scope = { client, roster };
     const { request, sync } = hcPulls(() => scope, frame => frames.push(frame), owner.signal, clock);
-    const local = { machine_id: "local", workspace_id: "room" }, peer = { ...local, machine_id: "peer" };
+    const local = { machine_id: "local", workspace_id: "space:room" }, peer = { ...local, machine_id: "hc:peer" };
     const watch = (rooms = [local, peer], paused = false) => request({ type: "prs.watch", rooms, paused });
     const board = (machine: string) => frames.findLast(f => f.type === "prs.board" && f.machine_id === machine);
     const say = (id: string, test: (f: Parameters<Send>[0]) => boolean) => until(() => frames.some(f => f.type === "prs.detail" && f.id === id && test(f)), 1000);
     watch([local, peer, { ...peer, workspace_id: "guessed" }]);
-    await until(() => board("peer") && board("local"), 1000);
+    await until(() => board(peer.machine_id) && board("local"), 1000);
     expect(fake.calls.slice(1).map(r => [params(r)?.on, params(r)?.cwd])).toEqual([[undefined, "/local/checkout"], ["peer", "/remote/checkout"]]);
     const cards = (machine: string) => board(machine)?.cards as { id: string; number: number; full: boolean; title: string }[];
-    expect(board("peer")).toMatchObject({ page: 0, pages: 2, more: 1 });
-    expect(cards("peer").map(({ number, full }) => [number, full])).toEqual(Array.from({ length: 8 }, (_, i) => [9 - i, true]));
+    expect(board(peer.machine_id)).toMatchObject({ page: 0, pages: 2, more: 1 });
+    expect(cards(peer.machine_id).map(({ number, full }) => [number, full])).toEqual(Array.from({ length: 8 }, (_, i) => [9 - i, true]));
     expect(cards("local").map(({ title }) => title)).toEqual(["Local"]);
-    const card = cards("peer")[0]!.id;
+    const card = cards(peer.machine_id)[0]!.id;
     watch([{ ...peer, page: 1 } as typeof peer]);
-    expect(board("peer")?.page).toBe(1);
-    expect(cards("peer").map(({ number }) => number)).toEqual([1]);
+    expect(board(peer.machine_id)?.page).toBe(1);
+    expect(cards(peer.machine_id).map(({ number }) => number)).toEqual([1]);
     const open = (id: string, card_id = card) => request({ type: "prs.open", id, card_id, ...peer, full: true });
     open("wrong-page");
     expect(fake.calls).toHaveLength(3);
@@ -118,11 +118,11 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     request({ type: "prs.close", id: "cached" });
     remote = (_req, reply) => reply([], { truncated: true });
     advance(120_000);
-    await until(() => board("peer")?.stale, 1000);
-    expect(board("peer")?.cards).toHaveLength(8);
+    await until(() => board(peer.machine_id)?.stale, 1000);
+    expect(board(peer.machine_id)?.cards).toHaveLength(8);
     remote = (_req, reply) => reply([], { code: 4 });
     advance(120_000);
-    await until(() => board("peer")?.notice === "gh_signed_out", 1000);
+    await until(() => board(peer.machine_id)?.notice === "gh_signed_out", 1000);
     watch([peer], true);
     const pausedCount = fake.calls.length;
     advance(240_000);
@@ -138,7 +138,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
       }
     };
     watch([peer]);
-    const top = () => (board("peer")?.cards as { state: string; number: number }[])[0];
+    const top = () => (board(peer.machine_id)?.cards as { state: string; number: number }[])[0];
     await until(() => top()?.state === "merged", 1000);
     expect(top()?.number).toBe(9);
     advance(179_999);
@@ -149,7 +149,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     roster.updateDocument("peer", doc("/changed/checkout"));
     sync();
     await until(() => params(fake.calls.at(-1))?.cwd === "/changed/checkout" &&
-      (board("peer")?.cards as unknown[] | undefined)?.length === 0, 1000);
+      (board(peer.machine_id)?.cards as unknown[] | undefined)?.length === 0, 1000);
     expect(frames.filter(f => f.id === "cached")).toHaveLength(1);
     watch([local]);
     open("old-room");
@@ -178,7 +178,7 @@ async function boardFixture(initial: unknown[]) {
       labels: { "herdr.space": "room" } }] }, []);
     const scope = { client, roster };
     const { request } = hcPulls(() => scope, frame => frames.push(frame), owner.signal, clock);
-    const room = { machine_id: "local", workspace_id: "room" };
+    const room = { machine_id: "local", workspace_id: "space:room" };
     const watch = (page = 0, paused = false) => request({ type: "prs.watch", rooms: [{ ...room, page }], paused });
     const board = () => frames.findLast(f => f.type === "prs.board");
     const cards = () => (board()?.cards ?? []) as { id: string; number: number; state: string }[];

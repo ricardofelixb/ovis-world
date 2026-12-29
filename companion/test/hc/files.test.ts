@@ -10,7 +10,7 @@ import type { Send } from "../../src/ipc/server";
 import { fakeHc, rpc, type Request } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 
-const key = "conv:other:t1";
+const key = "conv:hc:other:t1";
 
 test("resolve hostile-looking paths and read exact bytes only on the focused agent's machine", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "ovis files '"));
