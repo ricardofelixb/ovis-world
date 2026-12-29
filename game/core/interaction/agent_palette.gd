@@ -100,8 +100,6 @@ func _row(key: String, agent: Dictionary, place: Vector2i) -> Dictionary:
 	var team := Board.Team.new(agent, _seating.helpers(key), _agents)
 	var workspace := Board.display_name(agent.get("workspaceLabel"), agent)
 	var detail := PackedStringArray()
-	if workspace:
-		detail.append(workspace)
 	if team.total and not _stale:
 		detail.append(team.summary())
 	var quota := ""
@@ -116,7 +114,7 @@ func _row(key: String, agent: Dictionary, place: Vector2i) -> Dictionary:
 		if effort:
 			detail.append(effort + " effort")
 	return {"key":key, "label":Board.agent_label(agent, _stale), "status":team.status,
-		"detail":DETAIL_SEPARATOR.join(detail), "quota":quota, "workspace":workspace,
+		"detail":detail, "quota":quota, "workspace":workspace,
 		"machine":_floors[place.x - 1].machine, "place":place, "priority":team.priority}
 
 
@@ -380,16 +378,24 @@ func _draw_agent(box: Rect2, row: Dictionary) -> void:
 
 
 static func _fit_detail(row: Dictionary, width: float) -> String:
-	var detail: String = row.detail
-	if not row.quota:
-		return FloorPicker.fit_name(detail, width, DETAIL_SIZE)
-	# Fit the labeled quota separately so shortening the rest can't hide it.
-	var quota := FloorPicker.fit_name("Quota: " + str(row.quota), width / 2.0 if detail else width, DETAIL_SIZE)
-	if not quota:
-		return FloorPicker.fit_name(detail, width, DETAIL_SIZE)
-	var reserved := ThemeDB.fallback_font.get_string_size(DETAIL_SEPARATOR + quota, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x
-	detail = FloorPicker.fit_name(detail, width - reserved, DETAIL_SIZE)
-	return detail + DETAIL_SEPARATOR + quota if detail else quota
+	var fields: PackedStringArray = row.detail
+	var workspace: String = row.workspace
+	var quota := ""
+	if row.quota:
+		# Reserve quota space before trying the optional fields.
+		var available := width if workspace.is_empty() and fields.is_empty() else width / 2.0
+		quota = FloorPicker.fit_name("Quota: " + str(row.quota), available, DETAIL_SIZE)
+	var tail := DETAIL_SEPARATOR + quota if quota else ""
+	var detail := FloorPicker.fit_name(workspace, width - _detail_width(tail), DETAIL_SIZE)
+	for field in fields:
+		var combined := detail + DETAIL_SEPARATOR + field if detail else field
+		if _detail_width(combined + tail) <= width:
+			detail = combined
+	return detail + tail if detail else quota
+
+
+static func _detail_width(text: String) -> float:
+	return ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x
 
 
 func _text(canvas: Control, at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

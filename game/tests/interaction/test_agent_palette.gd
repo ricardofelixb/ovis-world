@@ -101,7 +101,8 @@ func test_needs_you_first_once_then_floors_by_board_priority() -> void:
 	var lead: Dictionary = palette.rows[keys.find("lead")]
 	var lead_agent: Dictionary = agents.lead
 	var team := Board.Team.new(lead_agent, seats.helpers("lead"), agents)
-	check(str(lead.detail).ends_with(team.summary()) and "NEED YOU" in str(lead.detail), "helper summary matches the directory board")
+	var fitted := Palette._fit_detail(lead, 552)
+	check(fitted.ends_with(team.summary()) and "NEED YOU" in fitted, "helper summary matches the directory board")
 	check(str(lead.label) == Board.agent_label(lead_agent), "safe agent label matches the directory board")
 	check(str(palette.rows[sky].machine) == "Sky", "floor header names its machine")
 	check(palette.selected == urgent[0], "first needs-you agent is preselected")
@@ -177,17 +178,18 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 
 
 func test_distinct_quotas_fit_beside_long_metadata() -> void:
-	var detail := "ovis-world · 2 HELPERS · claude-sonnet-4-6 · 43% context · high effort"
-	for width: float in [300.0, 552.0]:
+	var detail := PackedStringArray(["2 HELPERS", "claude-sonnet-4-6", "43% context", "high effort"])
+	for width: float in [300.0, 552.0, 600.0]:
 		for quota: String in ["5h left", "1h left", "W".repeat(32)]:
-			var fitted := Palette._fit_detail({"detail":detail, "quota":quota}, width)
+			var fitted := Palette._fit_detail({"workspace":"ovis-world", "detail":detail, "quota":quota}, width)
 			var label := "Quota: " + quota
 			check(fitted.begins_with("ovis-world") and (fitted.ends_with(label) if quota.length() < 32 else "Quota: W" in fitted),
 				"short quotas remain distinct, and long quotas keep their label")
 			check(ThemeDB.fallback_font.get_string_size(fitted, HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.DETAIL_SIZE).x <= width,
 				"fitted detail stays within the row")
-			if width == 552.0 and quota == "5h left":
+			if width == 600.0 and quota == "5h left":
 				check(fitted.contains("high effort"), "enough room for the whole effort label")
+			check(not fitted.contains("…fort"), "omit optional fields whole if they do not fit")
 
 
 func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
