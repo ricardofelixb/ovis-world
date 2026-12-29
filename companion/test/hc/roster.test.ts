@@ -29,6 +29,34 @@ test("agent recognition uses known app, foreground command, then a reporting fal
   expect(agentKind(agent("t1", { foreground: { name: "bash", argv: ["bash"] }, status: null }))).toBeNull();
 });
 
+test("seats interpreter-launched agents without treating runtime arguments as scripts", () => {
+  const { roster, world } = setup();
+  const commands = [
+    ["node", "/home/u/npm/node_modules/.bin/letta", "--backend", "local"],
+    ["bun", "run", "/home/u/bin/pi"],
+    ["python3.12", "/home/u/bin/hermes"],
+    ["node", "-e", "letta"],
+    ["node", "--require", "/home/u/bin/pi", "other.js"],
+  ];
+  roster.start({ seq: 0, terminals: commands.map((argv, i) => agent(`t${i + 1}`, {
+    argv: ["bash"], status: null, foreground: { name: argv[0]!, argv },
+  })) }, []);
+  expect(Object.values(world().agents).map(a => [a.paneId, a.agentKind])).toEqual([
+    ["t1", "letta"], ["t2", "pi"], ["t3", "hermes"],
+  ]);
+});
+
+test("a cleared report does not seat the shell, during updates or on startup", () => {
+  const { roster, world } = setup();
+  const shell = agent("t7", { argv: ["bash"], foreground: { name: "bash", argv: ["bash"] },
+    status: { state: "working" }, reported: true });
+  const cleared = { status: null, records: {}, reported: true };
+  roster.start({ seq: 0, terminals: [shell, { ...shell, ...cleared, address: "t8" }] }, []);
+  expect(Object.keys(world().agents)).toEqual(["conv:local:t7"]);
+  roster.apply(event(1, "status", "t7", cleared));
+  expect(world().agents).toEqual({});
+});
+
 test("keeps native addresses distinct, publishes path-free rows and no unmigrated capabilities", () => {
   const { roster, events, world } = setup("ssh-box");
   roster.start({ seq: 5, terminals: [agent("t7"), agent("rohan/t7", { status: { state: "error", app: "codex" } }),
@@ -70,6 +98,20 @@ test("replaces on missed and repeated created; ignores stale sequence values", (
   roster.apply(event(1, "finished", "t2", { finished_ms: 1200 }));
   expect(Object.keys(world().agents)).toEqual([]);
   expect(events.some(e => e.kind === "dismiss")).toBe(true);
+});
+
+test("forgetting a machine removes its floor and desks even after line loss", () => {
+  const { roster, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t7"), agent("rohan/t7"), agent("gondor/t7")] }, [
+    { name: "rohan", state: "connected" }, { name: "gondor", state: "connected" },
+  ]);
+  roster.updateMachines([{ name: "rohan", state: "unreachable" }, { name: "gondor", state: "connected" }]);
+  roster.apply(event(1, "removed", "rohan/t7", {}));
+  expect(world().agents["conv:rohan:t7"]?.freshness).toBe("stale");
+  roster.updateMachines([]);
+  roster.apply(event(2, "removed", "gondor/t7", {}));
+  expect(Object.keys(world().agents)).toEqual(["conv:local:t7"]);
+  expect(Object.keys(world().machines)).toEqual(["local"]);
 });
 
 test("distinguishes a disconnected machine and lost program from an exit", () => {
