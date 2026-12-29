@@ -56,7 +56,7 @@ async function setup() {
   // Use a shorter caller limit to test that one timed-out machine does not drop the catalog.
   const offered = async () => (await actions.catalog(AbortSignal.timeout(100))).machines;
   const calls = (method: string) => hc.calls.filter(c => c.method === method).map(c => c.params);
-  return { state, hc, client, actions, offered, calls, signal };
+  return { state, hc, client, roster, actions, offered, calls, signal };
 }
 
 test("catalog probes connected machines, retains responders, and browses with one bounded exec", () => fixture(async f => {
@@ -81,6 +81,18 @@ test("hire qualifies the remote address, uses the space folder, and sends one as
     no_parent: true, labels: { "herdr.space": "lab" } }]);
   expect(f.calls("terminal.wait")).toEqual([{ terminal: "remote/t9", timeout: 60 }]);
   expect(f.calls("terminal.send")).toEqual([{ terminal: "remote/t9", text: room.first_message, if: "idle" }]);
+}));
+
+test("catalog and hire preserve a live lead's space label without the layout document", () => fixture(async f => {
+  f.roster.missed({ seq: 1, terminals: [
+    { ...lead("remote/t1"), labels: { "herdr.space": "lab", where: "Lab / Agent" } },
+    { ...lead("remote/t2"), parent: "remote/t1", cwd: "/ignore", labels: { "herdr.space": "helper-only" } },
+  ] }, undefined, new Map());
+  const offered = await f.offered();
+  expect(offered[0]?.workspaces).toEqual([{ id: "lab", name: "Lab" }]);
+  expect(await f.actions.hire(f.signal, offered, room)).toMatchObject({ status: "started", workspace_id: "lab" });
+  expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: [codexPath, "--no-daemon"], cwd: "/fallback",
+    no_parent: true, labels: { "herdr.space": "lab" } }]);
 }));
 
 test("a done agent can receive an assignment at a lettered native address", () => fixture(async f => {
