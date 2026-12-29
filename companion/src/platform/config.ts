@@ -6,7 +6,7 @@ export function configDirectory(env: Record<string, string | undefined>): string
     || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
 }
 
-type WorldSettings = { url?: unknown; token_env?: unknown; ssh?: unknown };
+type WorldSettings = { url?: unknown; token_env?: unknown; ssh?: unknown; transcribe_via?: unknown };
 
 export async function worldSettings(env = process.env): Promise<WorldSettings> {
   const file = Bun.file(join(configDirectory(env), "ovis-world/config.json"));

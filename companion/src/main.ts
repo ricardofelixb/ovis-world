@@ -6,9 +6,10 @@ import { hireDesk } from "./ipc/hire";
 import { startIpc, type DeskAction } from "./ipc/server";
 import { usageReader } from "./ipc/usage";
 import { voiceControl } from "./ipc/voices";
-import { emptyWorld, reduce, type OvisEvent } from "./model";
+import { emptyWorld, reduce, type MachineRoster, type OvisEvent } from "./model";
 import { seenFinishBody, seenFinishKey } from "./model/status";
 import { discover } from "./ovis/discovery";
+import { hcCard } from "./hc/card";
 import { discoverHc } from "./hc/discovery";
 import { hcHire } from "./hc/hire";
 import { hcPreviews } from "./hc/preview";
@@ -34,14 +35,15 @@ if (process.stdout.isTTY) process.exit(1);
 const settings = await worldSettings().catch(() => null);
 const useOvis = settings?.url !== undefined;
 const config = settings && useOvis ? await configuredHost(undefined, settings).catch(() => null) : null;
-const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
+const voice = useOvis ? await configuredVoice(config).catch(() => ({ via: "off" as const }))
+  : { via: settings?.transcribe_via === "off" ? "off" as const : "offline" as const };
 const engine = speechEngine();
 const installer = voiceInstaller({ stop: engine.stop });
 void engine.stopLeftovers();
 void offline.stopLeftoversLocal();
 // Only an exit event stops the engine, and a signal alone doesn't cause one.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));
-let card: ReturnType<typeof deskCard> | undefined;
+let card: ReturnType<typeof hcCard> | ReturnType<typeof deskCard> | undefined;
 let deskAction: ((msg: DeskAction) => void) | undefined;
 let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
@@ -64,10 +66,11 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   }, blocked, binary);
   const ovisPreview = config && deskPreviews(config, send, signal, () => world);
   preview = useOvis ? ovisPreview || undefined : hcPreviews(() => hc, send, signal, () => world);
+  let ovisCard: ReturnType<typeof deskCard> | undefined;
   const activity = config && deskActivity(config, send, signal, () => world, (key, kind) => {
     ovisPreview && ovisPreview.notify(key);
-    card?.notify(key, kind);
-  }, () => card?.speechWatch());
+    ovisCard?.notify(key, kind);
+  }, () => ovisCard?.speechWatch());
   const hcAgents = !useOvis ? hcHire(() => hc, () => world) : null;
   hire = hireDesk(config ? ovisHire(config, () => world) : hcAgents, send, signal);
   notes = notebook(config, send, signal);
@@ -78,10 +81,9 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
     if (signal.aborted) return;
-    if (useOvis) for (const machine of event.kind === "roster" ? [event.machine] : event.kind === "snapshot" ? event.machines : []) {
-      machine.voiceConfigured = card?.enabled;
-      machine.speechInstalled = speaks;
-    }
+    const withVoice = (machine: MachineRoster) => ({ ...machine, voiceConfigured: card?.enabled, speechInstalled: speaks });
+    if (event.kind === "roster") event = { ...event, machine: withVoice(event.machine) };
+    if (event.kind === "snapshot") event = { ...event, machines: event.machines.map(withVoice) };
     if (event.kind === "dismiss" && event.closed && terminal?.focusedAgent(event.key)?.terminalId === event.terminalId) {
       terminal?.lost(event.machineId, event.paneId);
     }
@@ -101,21 +103,14 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   };
   dismiss = dismissAgent(config ? ovisDismiss(config) : hcAgents?.dismiss ?? null, send, signal, () => world, publish);
   const sample = voicePreview(engine, signal, send, binary);
-  if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
+  if (config && terminal) card = ovisCard = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
     ovisPreview ? ovisPreview.shared : undefined, () => activity?.());
-  deskAction = card?.action ?? (msg => {
-    if (!useOvis) switch (msg.type) {
-      case "terminal.begin": case "terminal.end": case "terminal.key": case "terminal.wheel": case "terminal.resize": case "terminal.scroll":
-        return terminal?.action(msg);
-      case "image.paste":
-        return send({ type: "image.end", clip_id: msg.id, error: "Image paste is not available for this terminal." });
-    }
-    sample.action(msg);
-  });
+  else if (terminal && !useOvis) card = hcCard(() => hc, voice, terminal, send, signal, () => world, publish, binary, engine, sample);
+  deskAction = card?.action ?? sample.action;
   snapshot();
   // The engine can be installed or removed at any time, also by another World.
   function syncSpeech() {
-    if (useOvis && engine.installed() !== speaks) publish({ kind: "speech", at: Math.floor(performance.now()), enabled: speaks = !speaks });
+    if (engine.installed() !== speaks) publish({ kind: "speech", at: Math.floor(performance.now()), enabled: speaks = !speaks });
   }
   const control = voices = voiceControl(installer, () => card?.missing, frame => { syncSpeech(); send(frame); }, signal);
   control.sync();
@@ -124,7 +119,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   else void discoverHc(() => {
     if (!settings) throw new Error("Invalid World config");
     return hcTarget(settings.ssh);
-  }, signal, publish, linkState, connection => { hc = connection; });
+  }, signal, publish, linkState, connection => { hc = connection; }, () => card?.sync());
   const clock = setInterval(() => {
     const at = Math.floor(performance.now());
     if (Object.values(world.agents).some(a => a.awayUntil !== undefined && a.awayUntil <= at)) publish({ kind: "tick", at });

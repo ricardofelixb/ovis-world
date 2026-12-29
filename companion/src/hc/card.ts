@@ -6,6 +6,7 @@ import type { focusedTerminal } from "../terminal/focus";
 import { dictation, type LocalTranscriber, type VoiceConfig } from "../voice/dictation";
 import type { SpeechEngine } from "../voice/engine";
 import { voicePreview } from "../voice/reply";
+import { hcSpeech } from "./speech";
 import type { HcTerminals } from "./terminal";
 
 const IMAGE_LIMIT = 8 * 1024 * 1024;
@@ -33,6 +34,7 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
   let take: Take | undefined;
   let paste: Paste | undefined;
   const clips = new Set<number>();
+  const speech = hcSpeech(connection, world, signal, send, binary, engine);
   // Do not pass a host to dictation, even if a legacy setting is still on disk.
   void dictation({ via: voiceConfig.via === "off" ? "off" : "offline" }, send, local).then(value => {
     voice = value;
@@ -64,13 +66,14 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
     if (agent.pendingPrompt || agent.attention === "blocked") return blocked;
     return agent.resting ? resting : "";
   }
-  async function deliver(bound: Pinned, text: string, owner: AbortSignal): Promise<string> {
+  async function deliver(bound: Pinned, text: string, owner: AbortSignal): Promise<number | string> {
     const terminal = bound.scope.roster.terminalFor(bound.agent);
     if (!terminal) return changed;
     try {
       // hc waits up to 60 seconds for a person's draft. Never retry a missing receipt.
-      await bound.scope.client.call("terminal.send", { terminal: terminal.address, text }, AbortSignal.any([owner, AbortSignal.timeout(65000)]));
-      return "";
+      const result = await bound.scope.client.call<{ turn: number }>("terminal.send", { terminal: terminal.address, text },
+        AbortSignal.any([owner, AbortSignal.timeout(65000)]));
+      return Number.isSafeInteger(result?.turn) && result.turn >= 0 ? result.turn : unconfirmed;
     } catch (error) {
       const kind = error instanceof Error && "kind" in error ? error.kind : undefined;
       return kind === "blocked" ? blocked : kind === "not_found" || kind === "finished" ? changed : unconfirmed;
@@ -124,9 +127,11 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
     if (take?.type === "broadcast.begin" && !take.processing) {
       for (const [key, bound] of take.targets) if (roamProblem(bound, true)) take.targets.delete(key);
     }
+    speech.sync();
   }
   function focus(key: string | null) {
     if (key === focused) return;
+    speech.stop();
     if (take) cancelTake(take.type === "voice.begin" ? "Terminal changed. Check the prompt." : changed);
     cancelPaste();
     focused = key;
@@ -166,14 +171,18 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
         if (!paste.upload && seatValid(paste)) void pasteImage(paste, msg.png);
         return;
       }
-      case "voice.cancel": return cancelTake();
+      case "voice.cancel":
+        speech.stop();
+        return cancelTake();
       case "talk.begin": {
         if (clips.has(msg.clip_id)) return;
         clips.add(msg.clip_id);
         const bound = pin(msg.agent_key, msg.stamp);
         const error = roamProblem(bound);
         if (!bound || error || take || paste) return voiceEnd(msg.clip_id, error || changed);
+        speech.stop();
         start({ ...msg, ...bound });
+        if (take && msg.voice) engine.wake(msg.voice);
         return;
       }
       case "broadcast.begin": {
@@ -190,6 +199,7 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
           }
         }
         if (take || paste || !targets.size) return voiceEnd(msg.clip_id, "No available agents.");
+        speech.stop();
         start({ type: msg.type, clip_id: msg.clip_id, targets, total: Math.min(12, msg.targets.length) });
         return;
       }
@@ -212,16 +222,34 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
             if (!seatValid(bound)) return "Terminal changed. Check the prompt.";
             return terminal.insert(bound.agent_key, bound.input_id, text, owner);
           }
-          if (bound.type === "talk.begin") return roamProblem(bound) || await deliver(bound, text, owner) || true;
+          if (bound.type === "talk.begin") {
+            const result = roamProblem(bound) || await deliver(bound, text, owner);
+            if (typeof result === "string") return result;
+            const voice = bound.voice;
+            if (!voice) return true;
+            // The game opens its reply stream only after seeing voice.end.
+            return () => speech.answer(bound.scope, bound.agent, {
+              agent_key: bound.agent_key, confirm_id: `talk-${bound.clip_id}`, voice,
+            }, result, text);
+          }
           const results = await Promise.all([...bound.targets.values()].map(target => roamProblem(target, true) || deliver(target, text, owner)));
-          const sent = results.filter(error => !error).length;
-          const error = sent ? "" : new Set(results).size === 1 ? results[0]! : "Couldn't deliver to any agent. Check the desks.";
+          const errors = results.filter((result): result is string => typeof result === "string");
+          const sent = results.length - errors.length;
+          const error = sent ? "" : new Set(errors).size === 1 ? errors[0]! : "Couldn't deliver to any agent. Check the desks.";
           return { error, sent, skipped: bound.total - sent };
         }).finally(() => { if (take === bound) take = undefined; });
         return;
       }
-      case "speech.stop": case "speech.preview": return sample.action(msg);
-      case "speech.replay": return;
+      case "speech.stop": case "speech.preview":
+        speech.stop();
+        return sample.action(msg);
+      case "speech.replay": {
+        const bound = pin(msg.agent_key, msg.stamp);
+        if (focused || take || paste) return;
+        if (!bound) return speech.unavailable(msg);
+        sample.stop();
+        return speech.replay(bound.scope, bound.agent, msg);
+      }
       case "terminal.key":
         // Don't queue a human Enter behind an in-flight insertion.
         if (take || paste) return;
