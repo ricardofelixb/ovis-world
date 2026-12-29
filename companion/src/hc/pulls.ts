@@ -69,17 +69,17 @@ async function gh(scope: HcTerminals, place: ExecPlace, args: string[], signal: 
 
 type Pull = NonNullable<ReturnType<typeof mapPull>>;
 type Details = NonNullable<ReturnType<typeof mapPullDetails>>;
-type Cached = { pull: Pull; details?: { at: number; value: Details }; gone?: { slot: number; next: number; failures: number; expires?: number } };
+type Cached = { pull: Pull; details?: { at: number; listed: Pull; value: Details }; gone?: { slot: number; next: number; failures: number; expires?: number } };
 type Board = { place: ExecPlace; cards: Map<string, Cached>; next: number; failures: number; loaded: boolean; notice?: string };
 type Room = WatchRequest["rooms"][number] & { key: string; shown: Map<string, number>; sent?: string; board?: Board };
-type Held = { room: Room; card: Cached; id: string; abort: AbortController; next: number; failures: number; reading: boolean; sent?: string };
+type Held = { room: Room; card: Cached; id: string; read?: AbortController; next: number; failures: number; sent?: string };
 
 export function hcPulls(connection: () => HcTerminals | undefined, send: Send, owner: AbortSignal, clock = systemClock) {
   const cache = new Map<string, Board>();
   const pending = new Set<string>();
   let rooms = new Map<string, Room>(), paused = true, scope = connection(), roster = scope?.roster;
   let held: Held | undefined, cancel: (() => void) | undefined;
-  const putBack = () => { held?.abort.abort(); held = undefined; };
+  const putBack = () => { held?.read?.abort(); held = undefined; };
   owner.addEventListener("abort", () => { cancel?.(); putBack(); }, { once: true });
 
   function publish(room: Room, board: Board, offline: boolean) {
@@ -132,9 +132,16 @@ export function hcPulls(connection: () => HcTerminals | undefined, send: Send, o
           updates.push([existing, pull]);
         }
         for (const [card, pull] of updates) { card.pull = pull; card.gone = undefined; }
-        for (const [id, slot] of room.shown) {
-          const card = board.cards.get(id);
-          if (!card || cards.has(id) || (card.gone?.expires ?? Infinity) <= now) continue;
+        for (const [id, card] of board.cards) {
+          if (cards.has(id)) continue;
+          const expires = card.gone?.expires;
+          // Confirmed stamps outlive the page where they were earned.
+          if (expires !== undefined) {
+            if (expires > now) cards.set(id, card);
+            continue;
+          }
+          const slot = room.shown.get(id);
+          if (slot === undefined) continue;
           card.gone ??= { slot, next: now, failures: 0 };
           cards.set(id, card);
         }
@@ -154,21 +161,24 @@ export function hcPulls(connection: () => HcTerminals | undefined, send: Send, o
 
   function describe(card: Held, live: HcTerminals, board: Board, now: number) {
     const { pull, details } = card.card;
-    if (!card.reading && now >= card.next && now >= (details ? details.at + PULL_MS : 0)) {
-      card.reading = true;
-      const signal = AbortSignal.any([owner, card.abort.signal, execDeadline()]);
+    if (!card.read && now >= card.next && now >= (details ? details.at + PULL_MS : 0)) {
+      const read = card.read = new AbortController();
+      const valid = () => held === card && card.read === read;
+      const signal = AbortSignal.any([owner, read.signal, execDeadline()]);
       void gh(live, board.place, ["view", String(pull.number), "--json", VIEW], signal).then(value => {
-        if (held !== card) return;
+        if (!valid()) return;
         const facts = mapPull(value), details = mapPullDetails(value);
         if (facts?.id !== pull.id || !details || !["OPEN", "CLOSED", "MERGED"].includes(String(data(value)?.state))) throw new Error("Invalid held pull");
-        card.card.details = { at: clock.now(), value: details };
+        card.card.details = { at: clock.now(), listed: pull, value: details };
         card.failures = 0;
       }).catch(() => {
-        if (held === card) card.next = clock.now() + backoff(PULL_MS, ++card.failures, 1_200_000);
-      }).finally(() => { card.reading = false; sync(); });
+        if (valid()) card.next = clock.now() + backoff(PULL_MS, ++card.failures, 1_200_000);
+      }).finally(() => { if (valid()) { card.read = undefined; sync(); } });
     }
-    const frame = { type: "prs.detail", id: card.id, url: pull.url, checks: pull.checks, review: pull.review,
-      ...details?.value, ...(card.reading && { reading: true }), ...(!card.reading && card.failures > 0 && { failed: true }) };
+    // A list committed since `view` started supersedes its checks and review, not the description.
+    const facts = details?.listed === pull ? details.value : pull;
+    const frame = { type: "prs.detail", id: card.id, url: pull.url, ...details?.value, checks: facts.checks, review: facts.review,
+      ...(card.read ? { reading: true } : card.failures > 0 ? { failed: true } : {}) };
     const key = JSON.stringify(frame);
     if (key !== card.sent) { card.sent = key; send(frame); }
   }
@@ -228,7 +238,7 @@ export function hcPulls(connection: () => HcTerminals | undefined, send: Send, o
         if (!room.shown.has(held.card.pull.id) || board.cards.get(held.card.pull.id) !== held.card) putBack();
         else {
           describe(held, live, board, now);
-          if (!held.reading) wake = Math.min(wake, Math.max(held.next, held.card.details ? held.card.details.at + PULL_MS : 0));
+          if (!held.read) wake = Math.min(wake, Math.max(held.next, held.card.details ? held.card.details.at + PULL_MS : 0));
         }
       }
     }
@@ -252,7 +262,12 @@ export function hcPulls(connection: () => HcTerminals | undefined, send: Send, o
       }
       rooms = next;
       paused = msg.paused;
-      if (held && (paused || rooms.get(held.room.key) !== held.room)) putBack();
+      const room = held && rooms.get(held.room.key);
+      if (!room) putBack();
+      else if (held) {
+        held.room = room;
+        if (paused) { held.read?.abort(); held.read = undefined; }
+      }
     } else if (msg.type === "prs.close") {
       if (held?.id === msg.id) putBack();
     } else {
@@ -262,7 +277,7 @@ export function hcPulls(connection: () => HcTerminals | undefined, send: Send, o
       const place = room && connection()?.roster.roomCheckout(room.machine_id, room.workspace_id);
       if (!room || !card || !room.shown.has(msg.card_id) || !place || place.cwd !== room.board?.place.cwd || place.on !== room.board?.place.on) return;
       putBack();
-      held = { room, card, id: msg.id, abort: new AbortController(), reading: false, next: 0, failures: 0 };
+      held = { room, card, id: msg.id, next: 0, failures: 0 };
     }
     sync();
   }

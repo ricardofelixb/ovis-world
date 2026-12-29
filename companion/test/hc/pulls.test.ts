@@ -112,6 +112,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     open("cached");
     await say("cached", f => f.body === "Body" && !f.reading);
     expect(fake.calls).toHaveLength(5);
+    request({ type: "prs.close", id: "cached" });
     remote = (_req, reply) => reply([], { truncated: true });
     advance(120_000);
     await until(() => board("peer")?.stale, 1000);
