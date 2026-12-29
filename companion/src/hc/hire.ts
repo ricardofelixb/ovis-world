@@ -61,8 +61,9 @@ function rooms(roster: HcRoster, world: WorldModel, machineId: string): Room[] {
     const terminal = roster.terminalFor(lead);
     if (!terminal || !validPath(terminal.cwd)) continue;
     const existing = result.get(id);
-    if (!existing && roomOf({ ...terminal, labels: undefined }).id !== id) continue;
-    result.set(id, { id, name: lead.workspaceLabel || existing?.name || "Room", ...existing, cwd: terminal.cwd });
+    const space = terminal.labels?.["herdr.space"] === id ? id : undefined;
+    if (!existing && !space && roomOf({ ...terminal, labels: undefined }).id !== id) continue;
+    result.set(id, { id, name: lead.workspaceLabel || "Room", space, ...existing, cwd: terminal.cwd });
   }
   return [...result.values()].filter(room => validPath(room.cwd));
 }
