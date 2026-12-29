@@ -48,6 +48,12 @@ test("only focused, complete native commands reach the input path; binary clips 
   send("focus.set");
   send("terminal.begin", { agent_key: "b" });
   send("terminal.begin");
+  send("terminal.begin", { cols: 120 });
+  send("terminal.begin", { rows: 40 });
+  send("terminal.begin", { cols: 0, rows: 40 });
+  send("terminal.begin", { cols: 120, rows: null });
+  send("terminal.begin", { cols: 500, rows: 101 });
+  send("terminal.begin", { cols: 120, rows: 40 });
   send("terminal.key", { ...fields, shift: 1 });
   send("terminal.key", { ...fields, text: null });
   send("terminal.key", fields);
@@ -88,7 +94,11 @@ test("only focused, complete native commands reach the input path; binary clips 
   ws.send(makeClip(300 * 32000));
   ws.send(makeClip(300 * 32000 + 2));
   await closed;
-  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end", "voice.clip"].map(type => expect.objectContaining({ type })));
+  expect(actions).toEqual([
+    expect.objectContaining({ type: "terminal.begin" }),
+    expect.objectContaining({ type: "terminal.begin", cols: 120, rows: 40 }),
+    ...["terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end", "voice.clip"].map(type => expect.objectContaining({ type })),
+  ]);
 });
 
 test("focused image clips accept up to 16 MiB of PNG, alongside WAV, and reject bad magic or overflow", async () => {
