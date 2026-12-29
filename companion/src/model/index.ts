@@ -145,7 +145,8 @@ export function emptyWorld(): WorldModel {
 
 const MAX_SNIPPET_CHARS = 160;
 const MAX_MODEL_CHARS = 32;
-const NAMED_ACCOUNT = /\b(?:account|email|user(?:[\s_-]*name)?|login)(?:[\s_-]+(?:name|id|handle))?\s*[:=]/i;
+const ACCOUNT_FIELD = /\b(?:account|email|user(?:[\s_-]*name)?|login)(?:[\s_-]*(?:name|id|handle))?["']?\s*[:=]/i;
+const STRUCTURED_LABEL = /^(?:\{|\[)|\{\s*"/;
 const RAW_PATH_PREFIX = /^(?:[/\\]|~(?:[/\\]|$)|\.{1,2}[/\\]|[A-Za-z]:[/\\]|[^\s]+@[^\s]+:)/;
 const BARE_PATH_TOKEN = /^[^\s]*[/\\][^\s]*$/;
 
@@ -170,7 +171,7 @@ export function sanitizeSnippet(value: unknown): string | undefined {
 export function sanitizeModelLabel(value: unknown): string | undefined {
   const text = plainText(value);
   // Labels are display text, not account handles. Check before clipping.
-  if (text.startsWith("{") || text.startsWith("[") || text.includes("@") || NAMED_ACCOUNT.test(text) || hasCredential(text)) return;
+  if (text.includes("@") || ACCOUNT_FIELD.test(text) || STRUCTURED_LABEL.test(text) || hasCredential(text)) return;
   return clipText(text, MAX_MODEL_CHARS);
 }
 

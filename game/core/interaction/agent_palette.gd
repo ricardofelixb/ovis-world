@@ -382,8 +382,8 @@ static func _fit_detail(row: Dictionary, width: float) -> String:
 	var workspace: String = row.workspace
 	var quota := ""
 	if row.quota:
-		# Reserve quota space before trying the optional fields.
-		var available := width if workspace.is_empty() and fields.is_empty() else width / 2.0
+		# Use any space the workspace leaves, but give quota at least half the row.
+		var available := width if not workspace else maxf(width / 2.0, width - _detail_width(workspace + DETAIL_SEPARATOR))
 		quota = FloorPicker.fit_name("Quota: " + str(row.quota), available, DETAIL_SIZE)
 	var tail := DETAIL_SEPARATOR + quota if quota else ""
 	var detail := FloorPicker.fit_name(workspace, width - _detail_width(tail), DETAIL_SIZE)

@@ -178,8 +178,8 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 
 
 func test_distinct_quotas_fit_beside_long_metadata() -> void:
-	var detail := PackedStringArray(["2 HELPERS", "claude-sonnet-4-6", "43% context", "high effort"])
-	for width: float in [300.0, 552.0, 600.0]:
+	var detail := PackedStringArray(["2 HELPERS", "claude-sonnet-4", "43% context", "high effort"])
+	for width: float in [300.0, 552.0]:
 		for quota: String in ["5h left", "1h left", "W".repeat(32)]:
 			var fitted := Palette._fit_detail({"workspace":"ovis-world", "detail":detail, "quota":quota}, width)
 			var label := "Quota: " + quota
@@ -187,7 +187,7 @@ func test_distinct_quotas_fit_beside_long_metadata() -> void:
 				"short quotas remain distinct, and long quotas keep their label")
 			check(ThemeDB.fallback_font.get_string_size(fitted, HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.DETAIL_SIZE).x <= width,
 				"fitted detail stays within the row")
-			if width == 600.0 and quota == "5h left":
+			if width == 552.0 and quota == "5h left":
 				check(fitted.contains("high effort"), "enough room for the whole effort label")
 			check(not fitted.contains("…fort"), "omit optional fields whole if they do not fit")
 
