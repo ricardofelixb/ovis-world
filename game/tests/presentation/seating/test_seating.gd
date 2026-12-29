@@ -151,6 +151,22 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	check(seats.helpers("top").is_empty() and seats.helpers("middle") == ["bottom"], "promote orphan")
 
 
+func test_herdr_helpers_with_colliding_pane_ids_stay_on_their_machine() -> void:
+	var seats := Seating.new()
+	seats.reconcile({
+		"conv:local:t7": {"machineId": "local", "workspaceId": "garden"},
+		"conv:rohan:t7": {"machineId": "rohan", "workspaceId": "garden"},
+		"conv:rohan:t8": {"machineId": "rohan", "workspaceId": "garden", "parentKey": "conv:rohan:t7"},
+		"conv:rohan:t9": {"machineId": "rohan", "workspaceId": "garden", "parentKey": "conv:rohan:t8"},
+	})
+	var local := seats.location("conv:local:t7")
+	var remote := seats.location("conv:rohan:t7")
+	check(local.x != remote.x, "equal space and pane IDs do not share a floor across machines")
+	check(seats.floor_machine(remote.x) == "rohan", "remote lead rests on its own floor")
+	check(seats.location("conv:rohan:t9") == remote, "nested helper shares the remote lead's desk")
+	check(seats.helpers("conv:local:t7").is_empty(), "the local lead gets no remote helpers")
+
+
 func test_churn_fills_holes_without_moving_survivors_on_the_same_floor() -> void:
 	var seats := Seating.new()
 	var agents := _roster(12)

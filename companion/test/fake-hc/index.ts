@@ -68,6 +68,7 @@ export async function fakeHc(options: {
           seq: options.seq ?? 0, terminals: options.terminals ?? [], channel: 1,
         }));
         else if (request.method === "machine.list") peer.write(rpc(request.id, { machines: options.machines ?? [] }));
+        else if (request.method === "doc.get") peer.write(rpc(request.id, { value: null, version: 0 }));
         else throw new Error(`Unexpected fake hc method: ${request.method}`);
       }
     });
