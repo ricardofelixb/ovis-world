@@ -101,7 +101,8 @@ func test_needs_you_first_once_then_floors_by_board_priority() -> void:
 	var lead: Dictionary = palette.rows[keys.find("lead")]
 	var lead_agent: Dictionary = agents.lead
 	var team := Board.Team.new(lead_agent, seats.helpers("lead"), agents)
-	check(str(lead.summary) == team.summary() and "NEED YOU" in str(lead.summary), "helper summary matches the directory board")
+	var fitted := Palette._fit_detail(lead, 552)
+	check(fitted.ends_with(team.summary()) and "NEED YOU" in fitted, "helper summary matches the directory board")
 	check(str(lead.label) == Board.agent_label(lead_agent), "safe agent label matches the directory board")
 	check(str(palette.rows[sky].machine) == "Sky", "floor header names its machine")
 	check(palette.selected == urgent[0], "first needs-you agent is preselected")
@@ -147,6 +148,91 @@ func test_live_roster_keeps_selection_on_the_same_agent_or_clamps() -> void:
 	seats.reconcile(agents, "", Vector2i.ZERO, machines)
 	palette.update(agents, seats, _floors(seats), false)
 	check(palette.selected == _keys(palette)[1], "removed selection clamps to the first selectable row")
+	palette.free()
+
+
+func test_agent_details_update_independently_in_the_open_palette() -> void:
+	var agents := {
+		"a":_agent("m1", "A", "Garden", {"modelLabel":"Sonnet", "contextPercent":0, "effort":"high", "quota":"1h"}),
+		"b":_agent("m1", "B", "Garden", {"quota":"2h"}),
+	}
+	var palette := _mount(agents)
+	var seats: Seating = palette.get_meta(&"seats")
+	var keys := _keys(palette)
+	check(Palette._fit_detail(palette.rows[keys.find("a")], 552) == "Garden · Sonnet · 0% context · high effort · Quota: 1h",
+		"model, zero context, effort and quota belong to the same agent")
+	palette.search.text = "garden"
+	palette.search.text_changed.emit(palette.search.text)
+	palette.handle(_key(KEY_DOWN))
+	var selected := palette.selected
+	var first: Dictionary = agents.a
+	first.quota = "30 min"
+	palette.update(agents, seats, _floors(seats), false)
+	check(Palette._fit_detail(palette.rows[keys.find("a")], 552).ends_with("Quota: 30 min"), "quota changes live")
+	first.erase("quota")
+	palette.update(agents, seats, _floors(seats), false)
+	check(not "Quota" in Palette._fit_detail(palette.rows[keys.find("a")], 552), "removed quota disappears")
+	check(Palette._fit_detail(palette.rows[keys.find("b")], 552) == "Garden · Quota: 2h", "other agent keeps its own reading")
+	check(palette.selected == selected and palette.search.has_focus(), "label updates leave selection and focus alone")
+	palette.free()
+
+
+func test_distinct_quotas_fit_beside_long_metadata() -> void:
+	var detail := PackedStringArray(["2 HELPERS", "claude-sonnet-4", "43% context", "high effort"])
+	for width: float in [300.0, 552.0]:
+		for quota: String in ["5h left", "1h left", "W".repeat(32)]:
+			var fitted := Palette._fit_detail({"workspace":"ovis-world", "detail":detail, "quota":quota}, width)
+			var label := "Quota: " + quota
+			check(fitted.begins_with("ovis-world") and (fitted.ends_with(label) if quota.length() < 32 else "Quota: W" in fitted),
+				"short quotas remain distinct, and long quotas keep their label")
+			check(ThemeDB.fallback_font.get_string_size(fitted, HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.DETAIL_SIZE).x <= width,
+				"fitted detail stays within the row")
+			if width == 552.0 and quota == "5h left":
+				check(fitted.contains("high effort"), "enough room for the whole effort label")
+			check(not fitted.contains("…fort"), "omit optional fields whole if they do not fit")
+
+
+func test_quota_uses_free_space_beside_a_short_workspace() -> void:
+	for quota: String in ["5h window: 10% left", "5h window: 90% left"]:
+		var row := {"workspace":"Dev", "detail":PackedStringArray(), "quota":quota}
+		check(Palette._fit_detail(row, 308) == "Dev · Quota: " + quota, "do not clip quota when the full text fits")
+
+
+func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
+	var palette := _mount({
+		"a":_agent("m1", "A", "Garden"),
+		"b":_agent("m1", "B", "Garden", {"quota":"W".repeat(32)}),
+		"c":_agent("m1", "C", "Orchard"),
+	})
+	palette._shade.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	palette._shade.size = Vector2(390, 520)
+	palette._layout()
+	palette.search.text = "garden"
+	palette.search.text_changed.emit(palette.search.text)
+	palette.handle(_key(KEY_DOWN))
+	check(palette._list.position.y == Palette.HEAD and palette._list.clip_contents, "list starts under the search box")
+	check(_agent_keys(palette) == ["a", "b"] and palette.selected == "b" and palette.search.has_focus(),
+		"search, arrow navigation and focus survive narrow rows")
+	palette.free()
+
+
+func test_quota_update_keeps_a_manually_scrolled_list() -> void:
+	var agents := {}
+	for i in 12:
+		agents[str(i)] = _agent("m1", "Agent %02d" % i, "Garden")
+	var palette := _mount(agents)
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	palette.handle(wheel)
+	var offset := palette._scroll
+	var selected := palette.selected
+	check(offset > 0, "wheel scrolled the selected agent out of view")
+	var first: Dictionary = agents["0"]
+	first.quota = "10 min"
+	var seats: Seating = palette.get_meta(&"seats")
+	palette.update(agents, seats, _floors(seats), false)
+	check(palette._scroll == offset and palette.selected == selected, "quota patch leaves scroll and selection alone")
 	palette.free()
 
 

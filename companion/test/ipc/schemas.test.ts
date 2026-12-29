@@ -3,6 +3,24 @@ import Ajv from "ajv";
 
 const root = `${import.meta.dir}/../../../contracts/ipc/v1`;
 
+test("retired notebook and subscription frames are no longer valid", async () => {
+  const schema = await Bun.file(`${root}/message.schema.json`).json();
+  const validate = new Ajv({ strictTypes: true }).compile(schema);
+  const path = "Garden/Plan.md";
+  const text = "Plant mint";
+  for (const frame of [
+    { type: "notes.list" },
+    { type: "notes.read", path },
+    { type: "notes.create", path, text },
+    { type: "notes.save", path, text, revision: "a".repeat(64) },
+    { type: "notes.result", paths: [path] },
+    { type: "usage.read" },
+    { type: "usage.report", plans: [] },
+  ]) {
+    expect(validate({ v: 1, id: "retired-1", ...frame }), frame.type).toBeFalse();
+  }
+});
+
 test("every v1 frame has a golden example and rejects invalid versions and missing fields", async () => {
   const schema = await Bun.file(`${root}/message.schema.json`).json();
   const examples = await Bun.file(`${root}/golden.json`).json();
@@ -120,11 +138,6 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   for (const invalid of [{ extra: 1 }, { message: "raw" }, { status: "started" }, { status: "" }, { id: "" }, { id: "x".repeat(129) }]) {
     expect(validate({ ...dismissResult, ...invalid })).toBeFalse();
   }
-  for (const type of ["usage.read", "usage.report"]) {
-    expect(frame(type)).toBeDefined();
-    for (const id of ["", 1, "x".repeat(129), "bad/id"]) expect(validate({ ...frame(type), id })).toBeFalse();
-    expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
-  }
   for (const type of ["file.open", "file.info", "file.read", "file.end", "file.close"]) {
     expect(frame(type)).toBeDefined();
     for (const stream_id of [-1, "1", 2 ** 32]) expect(validate({ ...frame(type), stream_id })).toBeFalse();
@@ -149,22 +162,6 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ ...frame("file.end"), error: "failed", candidates: ["/x.ts"] })).toBeFalse();
   expect(validate({ ...frame("file.chunk"), seq: 3 })).toBeTrue();
   expect(validate({ ...frame("file.chunk"), format: 3 })).toBeFalse();
-  const usage = frame("usage.report");
-  const [plan] = usage.plans;
-  const [limit] = plan.windows;
-  expect(validate({ v: 1, type: "usage.report", id: "u", plans: [], error: "unavailable" })).toBeTrue();
-  expect(validate({ ...usage, error: "other" })).toBeFalse();
-  expect(validate({ ...usage, plans: Array(33).fill(plan) })).toBeFalse();
-  expect(validate({ ...usage, plans: [{ provider: "kimi", windows: [] }] })).toBeTrue();
-  for (const invalid of [{ account: "me@example.com" }, { key: "claude:a" }, { read_on: "Sky" }, { provider: "" },
-    { plan: "" }, { plan: "x".repeat(41) }, { plan: "a\nb" }, { plan: "me@example.com" }, { problem: "other" }, { age_ms: -1 },
-    { windows: Array(17).fill(limit) }]) {
-    expect(validate({ ...usage, plans: [{ ...plan, ...invalid }] }), JSON.stringify(invalid)).toBeFalse();
-  }
-  for (const invalid of [{ kind: "year" }, { used_percent: 101 }, { used_percent: -1 }, { resets_in_ms: -1 },
-    { scope: "" }, { scope: "x".repeat(41) }, { resets_at: "2026-01-01T00:00:00Z" }]) {
-    expect(validate({ ...usage, plans: [{ ...plan, windows: [{ ...limit, ...invalid }] }] }), JSON.stringify(invalid)).toBeFalse();
-  }
   for (const type of ["voices.install", "voices.cancel", "voices.remove"]) {
     expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
   }

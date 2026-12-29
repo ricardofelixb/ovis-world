@@ -1,14 +1,14 @@
 story_id: e01s11
 title: "Remove Ovis notebooks and their shortcuts"
 spec: e01s11-remove-notebooks.md
-status: failing
+status: passing
 bcps: 2
 tasks:
   - id: 1
     description: "Remove office stations, overlays and bindings; keep laptop and PR interactions"
     verify: "tools/godot-test.sh game/tests/interaction && tools/godot-test.sh game/tests/settings && tools/godot-test.sh game/tests/presentation/pulls"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -16,7 +16,7 @@ tasks:
     description: "Retire the five frames, fork endpoint and final dispatcher argument"
     verify: "bun test --cwd companion test/ipc/schemas.test.ts test/ipc/server.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Check keyboard traversal and remaining desk behavior"
     verify: "tools/integration.sh keyboard-only && tools/integration.sh rooms"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["integration"]
@@ -32,7 +32,7 @@ tasks:
     description: "Check for broken imports on both sides"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit"]

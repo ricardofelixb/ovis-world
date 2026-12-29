@@ -160,23 +160,28 @@ test("seen.share accepts unfocused keys and enforces focus match while seated", 
   expect(shared).toEqual([["a", finish], ["b", finish], ["c", finish]]);
 });
 
-test("only bare voices requests get through", async () => {
+test("PR watches and bare voices requests reach their own handlers", async () => {
+  const watches: unknown[] = [];
   const asked: unknown[] = [];
-  const server = startIpc(() => () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, msg => asked.push(msg.type));
+  const none = undefined;
+  const server = startIpc(() => () => {}, none, none, none, none, none, none,
+    msg => watches.push(msg), msg => asked.push(msg.type));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
+  send("prs.watch", { rooms: [] });
   send("voices.install", { url: "https://example.com/engine" });
   send("voices.status");
   for (const type of ["voices.install", "voices.cancel", "voices.remove", "bye"]) send(type);
   await closed;
+  expect(watches).toEqual([{ v: 1, type: "prs.watch", rooms: [] }]);
   expect(asked).toEqual(["voices.install", "voices.cancel", "voices.remove"]);
 });
 
 test("only the focused terminal's agent can open a file", async () => {
   const requests: unknown[] = [];
   const none = undefined;
-  const server = startIpc(() => () => {}, none, none, none, none, none, none, none, none, none, msg => requests.push(msg));
+  const server = startIpc(() => () => {}, none, none, none, none, none, none, none, none, msg => requests.push(msg));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));

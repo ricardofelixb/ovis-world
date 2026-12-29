@@ -22,6 +22,21 @@ func test_roaming_interact_preserves_saved_e_and_can_be_rebound() -> void:
 	DirAccess.remove_absolute(path)
 
 
+func test_ignores_a_retired_notebook_binding() -> void:
+	var path := "user://old-notebook-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "all_notes", KEY_G)
+	cfg.set_value("bindings", "forward", KEY_B)
+	check(cfg.save(path) == OK, "saved old bindings")
+	var prefs := Comfort.new(path)
+	check(not prefs.keys.has("all_notes") and not InputMap.has_action("all_notes")
+		and not InputMap.has_action("notes_menu"), "old notebook actions are not installed")
+	var key := InputEventKey.new()
+	key.keycode = KEY_B
+	check(key.is_action("forward"), "saved movement binding is unchanged")
+	DirAccess.remove_absolute(path)
+
+
 func test_roaming_talk_and_dismiss_respect_saved_bindings() -> void:
 	var path := "user://roaming-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()

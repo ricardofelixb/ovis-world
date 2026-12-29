@@ -33,7 +33,6 @@ export async function startFakeOvis(input: string | Scenario, options: {
   directories?: (machine: string, path: string, request: Request) => Response | Promise<Response>;
   closePane?: (machine: string, request: Request) => Response | Promise<Response>;
   file?: (machine: string, route: "stat" | "file", request: Request) => Response | Promise<Response>;
-  usage?: (request: Request) => Response | Promise<Response>;
   pullRequests?: (machine: string, request: Request) => Response | Promise<Response>;
   pullRequest?: (machine: string, request: Request) => Response | Promise<Response>;
   github?: (route: string, request: Request) => Response | Promise<Response>;
@@ -222,8 +221,6 @@ export async function startFakeOvis(input: string | Scenario, options: {
           const targets = Object.fromEntries(roster.panes.map(p => [p.pane_id, options.targets?.(p.pane_id)]));
           return Response.json({ snapshot: roster, targets, refusals: { ...refusals, ...options.refusals } });
         }
-        // Ovis host subscription limits route. Older hosts answer 404.
-        case "GET /api/usage": return options.usage?.(req) ?? new Response(null, { status: 404 });
         // Ovis host voice input routes
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);

@@ -10,7 +10,6 @@ const Seating = preload("res://core/presentation/seating.gd")
 const Floor = preload("res://core/presentation/desk_binder.gd").Floor
 const FloorPicker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const UsageStrip = preload("usage_strip.gd")
 const Priority = Board.Team.Priority
 const WIDTH := 620
 const HEAD := 128
@@ -19,14 +18,13 @@ const FOOT := 40
 const ROW := 58
 const GROUP := 34
 const MAX_LIST_HEIGHT := 540
-# The usage strip never squeezes the list below this.
-const MIN_LIST_HEIGHT := GROUP + ROW * 3
+const DETAIL_SEPARATOR := " · "
+const DETAIL_SIZE := 14
 
 ## Section headers are {"title"}; agent rows carry "key".
 var rows: Array[Dictionary] = []
 var selected := ""
 var search := LineEdit.new()
-var strip := UsageStrip.new()
 var _agents := {}
 var _seating: Seating
 var _floors: Array[Floor] = []
@@ -59,7 +57,6 @@ func _init() -> void:
 		if not search.text.strip_edges().is_empty():
 			selected = ""
 		_rebuild())
-	_plate.add_child(strip)
 	_plate.add_child(_list)
 	_list.clip_contents = true
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,7 +68,6 @@ func open(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: boo
 	search.text = ""
 	selected = preferred
 	_scroll = 0
-	strip.reserve()
 	update(agents, seating, floors, stale)
 	show()
 	if is_inside_tree():
@@ -91,7 +87,7 @@ func update(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: b
 	_seating = seating
 	_floors = floors
 	_stale = stale
-	_rebuild()
+	_rebuild(visible)
 
 
 func close() -> void:
@@ -102,13 +98,28 @@ func close() -> void:
 
 func _row(key: String, agent: Dictionary, place: Vector2i) -> Dictionary:
 	var team := Board.Team.new(agent, _seating.helpers(key), _agents)
+	var workspace := Board.display_name(agent.get("workspaceLabel"), agent)
+	var detail := PackedStringArray()
+	if team.total and not _stale:
+		detail.append(team.summary())
+	var quota := ""
+	if not _stale:
+		var model := str(agent.get("modelLabel", ""))
+		var effort := str(agent.get("effort", ""))
+		quota = str(agent.get("quota", ""))
+		if model:
+			detail.append(model)
+		if agent.has("contextPercent"):
+			detail.append("%d%% context" % agent.contextPercent)
+		if effort:
+			detail.append(effort + " effort")
 	return {"key":key, "label":Board.agent_label(agent, _stale), "status":team.status,
-		"summary":team.summary() if team.total and not _stale else "",
-		"workspace":Board.display_name(agent.get("workspaceLabel"), agent),
+		"detail":detail, "quota":quota, "workspace":workspace,
 		"machine":_floors[place.x - 1].machine, "place":place, "priority":team.priority}
 
 
-func _rebuild() -> void:
+func _rebuild(preserve_scroll := false) -> void:
+	var previous_index := _index(selected) if preserve_scroll and _needle == search.text else -1
 	_needle = search.text
 	var needle := _needle.strip_edges().to_lower()
 	var urgent: Array[Dictionary] = []
@@ -142,10 +153,11 @@ func _rebuild() -> void:
 		var machine := entry.machine + ("  ·  " + entry.part if entry.part else "")
 		rows.append({"title":"FLOOR %02d" % (i + 1), "machine":machine})
 		rows.append_array(groups[i])
-	if _index(selected) < 0:
+	var selected_index := _index(selected)
+	if selected_index < 0:
 		var keys := _keys()
 		selected = keys[0] if keys else ""
-	_layout()
+	_layout(selected_index >= 0 and selected_index == previous_index)
 
 
 static func _by_place(a: Dictionary, b: Dictionary) -> bool:
@@ -188,7 +200,7 @@ func _top(index: int) -> int:
 	return y
 
 
-func _layout() -> void:
+func _layout(preserve_scroll := false) -> void:
 	var screen := _shade.size
 	if screen.x <= 0 or screen.y <= 0:
 		return
@@ -202,21 +214,13 @@ func _layout() -> void:
 	_plate.position = ((screen - _plate.size * zoom) / 2).round()
 	search.position = Vector2(EDGE, 74)
 	search.size = Vector2(_plate.size.x - EDGE * 2, 40)
-	# The strip borrows from the list, so nothing above it moves.
-	var lines := clampi(floori((_list_height - MIN_LIST_HEIGHT) / float(UsageStrip.ROW)), 0, strip.rows)
-	strip.shown = lines
-	strip.visible = lines > 0
-	strip.position = Vector2(EDGE, HEAD)
-	strip.size = Vector2(_plate.size.x - EDGE * 2, lines * UsageStrip.ROW)
-	strip.queue_redraw()
-	_list_height -= lines * UsageStrip.ROW
-	_list.position = Vector2(EDGE, HEAD + lines * UsageStrip.ROW)
+	_list.position = Vector2(EDGE, HEAD)
 	_list.size = Vector2(_plate.size.x - EDGE * 2, _list_height)
-	_reveal()
+	_reveal(preserve_scroll)
 
 
-func _reveal() -> void:
-	var index := _index(selected)
+func _reveal(preserve_scroll := false) -> void:
+	var index := -1 if preserve_scroll else _index(selected)
 	if index >= 0:
 		var top := _top(index)
 		# Keep a section header in view with its first agent.
@@ -370,8 +374,28 @@ func _draw_agent(box: Rect2, row: Dictionary) -> void:
 	_text(_list, pos + Vector2(right - badge_w, 25), badge, 13, UiTheme.BRASS)
 	var width := right - badge_w - 12 - 118
 	_text(_list, pos + Vector2(118, 25), FloorPicker.fit_name(str(row.label), width, 19), 19, UiTheme.IVORY)
-	var detail := str(row.workspace) + ("  ·  " + str(row.summary) if row.summary else "")
-	_text(_list, pos + Vector2(118, 47), FloorPicker.fit_name(detail, right - 118, 14), 14, UiTheme.MUTED)
+	_text(_list, pos + Vector2(14, 47), _fit_detail(row, right - 14), DETAIL_SIZE, UiTheme.MUTED)
+
+
+static func _fit_detail(row: Dictionary, width: float) -> String:
+	var fields: PackedStringArray = row.detail
+	var workspace: String = row.workspace
+	var quota := ""
+	if row.quota:
+		# Use any space the workspace leaves, but give quota at least half the row.
+		var available := width if not workspace else maxf(width / 2.0, width - _detail_width(workspace + DETAIL_SEPARATOR))
+		quota = FloorPicker.fit_name("Quota: " + str(row.quota), available, DETAIL_SIZE)
+	var tail := DETAIL_SEPARATOR + quota if quota else ""
+	var detail := FloorPicker.fit_name(workspace, width - _detail_width(tail), DETAIL_SIZE)
+	for field in fields:
+		var combined := detail + DETAIL_SEPARATOR + field if detail else field
+		if _detail_width(combined + tail) <= width:
+			detail = combined
+	return detail + tail if detail else quota
+
+
+static func _detail_width(text: String) -> float:
+	return ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x
 
 
 func _text(canvas: Control, at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

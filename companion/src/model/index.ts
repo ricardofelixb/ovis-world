@@ -5,6 +5,7 @@ import {
   type KnownStatus, type SeenFinish,
 } from "./status";
 import type { ServerMessage } from "../ovis/protocol";
+import { hasCredential } from "./credentials";
 import { moodOf, speciesOf, type Mood, type Species } from "./species";
 
 export type AgentRole = "implement" | "review" | "explore";
@@ -144,15 +145,23 @@ export function emptyWorld(): WorldModel {
 
 const MAX_SNIPPET_CHARS = 160;
 const MAX_MODEL_CHARS = 32;
+const ACCOUNT_FIELD = /\b(?:account|email|user(?:[\s_-]*name)?|login)(?:[\s_-]*(?:name|id|handle))?["']?\s*[:=]/i;
+const STRUCTURED_LABEL = /^(?:\{|\[)|\{\s*"/;
 const RAW_PATH_PREFIX = /^(?:[/\\]|~(?:[/\\]|$)|\.{1,2}[/\\]|[A-Za-z]:[/\\]|[^\s]+@[^\s]+:)/;
 const BARE_PATH_TOKEN = /^[^\s]*[/\\][^\s]*$/;
 
-export function sanitizeText(value: unknown, maxChars: number): string | undefined {
-  if (typeof value !== "string") return;
-  const clean = Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+function plainText(value: unknown): string {
+  return typeof value === "string"
+    ? Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim() : "";
+}
+
+function clipText(text: string, maxChars: number): string | undefined {
   // Drop a lone surrogate if the UTF-16 slice cuts a surrogate pair.
-  const bounded = clean.slice(0, maxChars).replace(/\p{Cs}/gu, "").trimEnd();
-  return bounded || undefined;
+  return text.slice(0, maxChars).replace(/\p{Cs}/gu, "").trimEnd() || undefined;
+}
+
+export function sanitizeText(value: unknown, maxChars: number): string | undefined {
+  return clipText(plainText(value), maxChars);
 }
 
 export function sanitizeSnippet(value: unknown): string | undefined {
@@ -160,7 +169,10 @@ export function sanitizeSnippet(value: unknown): string | undefined {
 }
 
 export function sanitizeModelLabel(value: unknown): string | undefined {
-  return sanitizeText(value, MAX_MODEL_CHARS);
+  const text = plainText(value);
+  // Labels are display text, not account handles. Check before clipping.
+  if (text.includes("@") || ACCOUNT_FIELD.test(text) || STRUCTURED_LABEL.test(text) || hasCredential(text)) return;
+  return clipText(text, MAX_MODEL_CHARS);
 }
 
 export function sanitizeAgentRole(value: unknown): AgentRole | undefined {
