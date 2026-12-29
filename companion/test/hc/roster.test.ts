@@ -242,6 +242,17 @@ test("projects only supported labels and replaces metadata and snippet on update
   expect(get().snippet).toBe("terminal title");
 });
 
+test("agent display labels omit account identifiers and credentials before clipping", () => {
+  const { roster, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t7", { labels: {
+    "agent.model": "person\u202e@example.com",
+    "agent.effort": "prefix ".repeat(5) + "sk-EXAMPLE",
+    "agent.quota": "5h left (person@example.com)",
+  } })] }, []);
+  const record = world().agents["conv:local:t7"]!;
+  for (const field of ["quota", "modelLabel", "effort"]) expect(record).not.toHaveProperty(field);
+});
+
 const garden = (name: string) => ({ spaces: [{ id: "garden", name, tabs: [{ id: "tab-garden", root: {
   type: "row", children: ["t7", "t8"].map(terminal => ({ type: "block", content: { terminal } })),
 } }] }] });

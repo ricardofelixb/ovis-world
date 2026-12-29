@@ -194,6 +194,26 @@ func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
 	palette.free()
 
 
+func test_quota_update_keeps_a_manually_scrolled_list() -> void:
+	var agents := {}
+	for i in 12:
+		agents[str(i)] = _agent("m1", "Agent %02d" % i, "Garden")
+	var palette := _mount(agents)
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	palette.handle(wheel)
+	var offset := palette._scroll
+	var selected := palette.selected
+	check(offset > 0, "wheel scrolled the selected agent out of view")
+	var first: Dictionary = agents["0"]
+	first.quota = "10 min"
+	var seats: Seating = palette.get_meta(&"seats")
+	palette.update(agents, seats, _floors(seats), false)
+	check(palette._scroll == offset and palette.selected == selected, "quota patch leaves scroll and selection alone")
+	palette.free()
+
+
 func test_arrows_skip_headers_and_enter_chooses() -> void:
 	chosen.clear()
 	var palette := _mount(_roster())
