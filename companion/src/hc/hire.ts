@@ -3,7 +3,7 @@ import { emptyDirs, hireId, validPath, type HireBackend, type HireMachine, type 
 import { sanitizeText, type WorldModel } from "../model";
 import { agentKind, agents } from "./agents";
 import { isLiveTerminal, isResting, type HcRoster, type Terminal } from "./roster";
-import { roomOf } from "./rooms";
+import { folderName, roomOf, spaceWorkspaceId } from "./rooms";
 import type { HcTerminals } from "./terminal";
 
 const cd = `into() { case "$1" in -*) set -- "./$1";; esac; CDPATH= cd -P -- "$1"; }`;
@@ -51,7 +51,8 @@ async function exec(scope: HcTerminals, on: string | undefined, script: string, 
 function rooms(roster: HcRoster, world: WorldModel, machineId: string): Room[] {
   const result = new Map<string, Room>();
   for (const space of roster.hireMachine(machineId)?.spaces?.values() ?? []) {
-    if (hireId(space.id)) result.set(space.id, { id: space.id, name: space.name || "Room", cwd: space.folder, space: space.id });
+    if (hireId(space.id)) result.set(space.id, { id: space.id, name: space.name ?? folderName(space.folder) ?? "Room",
+      cwd: space.folder, space: space.space });
   }
   const leads = Object.values(world.agents).filter(a => a.machineId === machineId && a.freshness === "live" && !a.parentKey && !a.helper)
     .sort((a, b) => a.paneId.localeCompare(b.paneId));
@@ -61,7 +62,8 @@ function rooms(roster: HcRoster, world: WorldModel, machineId: string): Room[] {
     const terminal = roster.terminalFor(lead);
     if (!terminal || !validPath(terminal.cwd)) continue;
     const existing = result.get(id);
-    const space = terminal.labels?.["herdr.space"] === id ? id : undefined;
+    const rawSpace = terminal.labels?.["herdr.space"];
+    const space = rawSpace && spaceWorkspaceId(rawSpace) === id ? rawSpace : undefined;
     if (!existing && !space && roomOf({ ...terminal, labels: undefined }).id !== id) continue;
     result.set(id, { id, name: lead.workspaceLabel || "Room", space, ...existing, cwd: terminal.cwd });
   }
@@ -146,7 +148,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       const pane_id = terminal?.address?.slice(prefix.length);
       if (!terminal?.address?.startsWith(prefix) || !pane_id || !/^t[0-9a-z]+$/.test(pane_id) || terminal.reason === "spawn_pending") return unknown;
       if (!isLiveTerminal(terminal)) return { status: "failed" };
-      const workspace_id = space ?? roomOf({ address: terminal.address, cwd }).id;
+      const workspace_id = room?.id ?? roomOf({ address: terminal.address, cwd }).id;
       const result = { status: "started", machine_id, workspace_id, pane_id, kind } as const;
       if (!first_message?.trim()) return result;
       const target = { terminal: terminal.address };

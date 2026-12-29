@@ -15,18 +15,18 @@ const doc = { spaces: [
 test("document placement of nested panes wins over stale space and tab labels", () => {
   const rooms = readRooms(doc);
   for (const address of ["t7", "t8"]) {
-    expect(roomOf(terminal(address, { "herdr.space": "library" }), rooms)).toEqual({ id: "garden", name: "Garden" });
+    expect(roomOf(terminal(address, { "herdr.space": "library" }), rooms)).toEqual({ id: "space:garden", name: "Garden" });
   }
 });
 
 test("space labels win over tab labels, and a known tab supplies its space", () => {
   const rooms = readRooms(doc);
   expect(roomOf(terminal("t9", { "herdr.space": "library", "herdr.tab": "tab-1" }), rooms))
-    .toEqual({ id: "library", name: "Library" });
-  expect(roomOf(terminal("t9", { "herdr.tab": "tab-1" }), rooms)).toEqual({ id: "garden", name: "Garden" });
+    .toEqual({ id: "space:library", name: "Library" });
+  expect(roomOf(terminal("t9", { "herdr.tab": "tab-1" }), rooms)).toEqual({ id: "space:garden", name: "Garden" });
   expect(roomOf(terminal("t9", { "herdr.space": "shed", where: "\x1b[31mShed\x1b[0m / logs" }), rooms))
-    .toEqual({ id: "shed", name: "Shed" });
-  expect(roomOf(terminal("t9", { "herdr.space": "shed" }), rooms)).toEqual({ id: "shed", name: "shed" });
+    .toEqual({ id: "space:shed", name: "Shed" });
+  expect(roomOf(terminal("t9", { "herdr.space": "shed" }), rooms)).toEqual({ id: "space:shed", name: "orchard" });
 });
 
 test("uses the first safe workspace name without exposing raw paths or conflating names with IDs", () => {

@@ -93,11 +93,11 @@ test.skipIf(!root)("rooms: reads a live Herdr document and parent chain without 
       next => { state = next; });
     await until(() => state === "connected");
     const row = ({ address }: Terminal) => world.agents[`conv:local:${address}`];
-    expect(row(lead)).toMatchObject({ workspaceId: "garden", workspaceLabel: "Garden" });
-    expect(row(deskMate)).toMatchObject({ workspaceId: "garden", workspaceLabel: "Garden" });
-    expect(row(helper)).toMatchObject({ parentKey: row(lead)?.key, workspaceId: "garden" });
+    expect(row(lead)).toMatchObject({ workspaceId: "space:garden", workspaceLabel: "Garden" });
+    expect(row(deskMate)).toMatchObject({ workspaceId: "space:garden", workspaceLabel: "Garden" });
+    expect(row(helper)).toMatchObject({ parentKey: row(lead)?.key, workspaceId: "space:garden" });
     expect(row(shell)).toBeUndefined();
-    expect(row(labeled)).toMatchObject({ workspaceId: "shed", workspaceLabel: "Shed" });
+    expect(row(labeled)).toMatchObject({ workspaceId: "space:shed", workspaceLabel: "Shed" });
     expect(await hc.call("doc.get", { name }, signal)).toEqual(before);
     const { terminals } = await hc.call<{ terminals: Terminal[] }>("terminal.list", {}, signal);
     expect(terminals.find(t => t.address === labeled.address)?.labels).toEqual(labeled.labels);
@@ -218,7 +218,7 @@ test.skipIf(!root)("pulls: released hc runs only the scratch gh in the room chec
     roster.start({ seq: 0, terminals: [lead] }, []);
     const scope = { client: hc, roster };
     const pulls = hcPulls(() => scope, frame => frames.push(frame), owner.signal);
-    const room = { machine_id: "local", workspace_id: "fixture" };
+    const room = { machine_id: "local", workspace_id: "space:fixture" };
     pulls.request({ type: "prs.watch", rooms: [room], paused: false });
     await until(() => frames.find(f => f.type === "prs.board"), 1000);
     const cards = frames.find(f => f.type === "prs.board")?.cards as { id: string }[];
@@ -366,12 +366,12 @@ test.skipIf(!root)("hire: browse, assign and dismiss a live stand-in in a Herdr 
     await withDiscovery(() => target, async (scope, world) => {
       const actions = hcHire(() => scope, world);
       const { machines } = await actions.catalog(signal);
-      expect(machines.find(m => m.id === "local")).toMatchObject({ workspaces: [{ id: "garden", name: "Garden" }],
+      expect(machines.find(m => m.id === "local")).toMatchObject({ workspaces: [{ id: "space:garden", name: "Garden" }],
         agents: expect.arrayContaining([{ kind: "pi", label: "Pi" }]) });
       expect(await actions.directories(signal, machines, { machine_id: "local", path: root })).toMatchObject({ path: root,
         directories: expect.arrayContaining(["bin", "home"]) });
-      const receipt = await actions.hire(signal, machines, { machine_id: "local", workspace_id: "garden", kind: "pi", first_message: "Set the clock" });
-      expect(receipt).toMatchObject({ status: "started", machine_id: "local", workspace_id: "garden", pane_id: expect.stringMatching(/^t/), kind: "pi", message_state: "sent" });
+      const receipt = await actions.hire(signal, machines, { machine_id: "local", workspace_id: "space:garden", kind: "pi", first_message: "Set the clock" });
+      expect(receipt).toMatchObject({ status: "started", machine_id: "local", workspace_id: "space:garden", pane_id: expect.stringMatching(/^t/), kind: "pi", message_state: "sent" });
       const key = `conv:local:${receipt.pane_id}`;
       await until(() => world().agents[key]);
       expect(world().agents[key]).toMatchObject({ workspaceId: receipt.workspace_id, paneId: receipt.pane_id, agentKind: receipt.kind });

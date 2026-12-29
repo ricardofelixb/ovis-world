@@ -8,7 +8,7 @@ import { fakeHc, rpc, rpcError } from "../fake-hc";
 
 const lead = (address: string): Terminal => ({ address, argv: ["pi"], state: "live", created_ms: 1, cwd: "/fallback" });
 const exec = (output: string, code = 0) => ({ code, timed_out: false, truncated: false, stdout: Buffer.from(output).toString("base64") });
-const room = { machine_id: "hc:remote", workspace_id: "lab", kind: "codex", first_message: "Set the clock" };
+const room = { machine_id: "hc:remote", workspace_id: "space:lab", kind: "codex", first_message: "Set the clock" };
 const folder = { machine_id: "hc:remote", cwd: "/home/user/o'neil; $HOME", kind: "pi" };
 const codexPath = "/opt/agent tools/codex", piPath = "/usr/local/bin/pi";
 
@@ -61,7 +61,7 @@ async function setup() {
 
 test("catalog probes connected machines, retains responders, and browses with one bounded exec", () => fixture(async f => {
   const catalog = await f.offered();
-  expect(catalog).toEqual([{ id: "hc:remote", name: "remote", workspaces: [{ id: "lab", name: "Lab" }, { id: roomOf(lead("remote/t1")).id, name: "fallback" }],
+  expect(catalog).toEqual([{ id: "hc:remote", name: "remote", workspaces: [{ id: "space:lab", name: "Lab" }, { id: roomOf(lead("remote/t1")).id, name: "fallback" }],
     agents: [{ kind: "codex", label: "Codex" }, { kind: "pi", label: "Pi" }] }]);
   const count = f.calls("machine.exec").length;
   const query = { machine_id: "hc:remote", path: folder.cwd };
@@ -76,7 +76,7 @@ test("catalog probes connected machines, retains responders, and browses with on
 
 test("hire qualifies the remote address, uses the space folder, and sends one assignment", () => fixture(async f => {
   expect(await f.actions.hire(f.signal, await f.offered(), room)).toEqual({ status: "started", machine_id: "hc:remote",
-    workspace_id: "lab", pane_id: "t9", kind: "codex", message_state: "sent" });
+    workspace_id: "space:lab", pane_id: "t9", kind: "codex", message_state: "sent" });
   expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: [codexPath, "--no-daemon"], cwd: "/shared/lab",
     no_parent: true, labels: { "herdr.space": "lab" } }]);
   expect(f.calls("terminal.wait")).toEqual([{ terminal: "remote/t9", timeout: 60 }]);
@@ -89,8 +89,8 @@ test("catalog and hire preserve a live lead's space label without the layout doc
     { ...lead("remote/t2"), parent: "remote/t1", cwd: "/ignore", labels: { "herdr.space": "helper-only" } },
   ] }, undefined, new Map());
   const offered = await f.offered();
-  expect(offered[0]?.workspaces).toEqual([{ id: "lab", name: "Lab" }]);
-  expect(await f.actions.hire(f.signal, offered, room)).toMatchObject({ status: "started", workspace_id: "lab" });
+  expect(offered[0]?.workspaces).toEqual([{ id: "space:lab", name: "Lab" }]);
+  expect(await f.actions.hire(f.signal, offered, room)).toMatchObject({ status: "started", workspace_id: "space:lab" });
   expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: [codexPath, "--no-daemon"], cwd: "/fallback",
     no_parent: true, labels: { "herdr.space": "lab" } }]);
 }));
@@ -99,8 +99,7 @@ test("offers an unnamed space by folder and returns its World ID while launching
   f.roster.updateDocument("remote", readRooms({ spaces: [{ id: "lab", name: "", folder: "/shared/Garden", tabs: [] }] }));
   const offered = await f.offered();
   expect(offered[0]?.workspaces[0]).toEqual({ id: "space:lab", name: "Garden" });
-  expect(await f.actions.hire(f.signal, offered, { ...room, workspace_id: "space:lab" }))
-    .toMatchObject({ status: "started", workspace_id: "space:lab" });
+  expect(await f.actions.hire(f.signal, offered, room)).toMatchObject({ status: "started", workspace_id: "space:lab" });
   expect(f.calls("terminal.run")[0]).toMatchObject({ on: "remote", cwd: "/shared/Garden", labels: { "herdr.space": "lab" } });
 }));
 

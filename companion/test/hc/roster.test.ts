@@ -198,15 +198,15 @@ test("helpers follow same-machine shell ancestry to the nearest agent and share 
     shell("rohan/t13", "t14"), shell("rohan/t14", "rohan/t13"), agent("rohan/t15", { parent: "t13" }),
   ] }, [{ name: "rohan", state: "connected" }]);
   const get = (id: string) => world().agents[`conv:${id}`];
-  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: "conv:hc:rohan:t7", workspaceId: "remote", workspaceLabel: "remote" });
-  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "remote" });
+  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: "conv:hc:rohan:t7", workspaceId: "space:remote", workspaceLabel: "orchard" });
+  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "space:remote" });
   expect(get("hc:rohan:t7")?.helpers).toEqual(["conv:hc:rohan:t10"]);
   expect(get("local:t7")?.helpers).toEqual([]);
   expect(get("local:t12")?.parentKey).toBeNull();
   expect(get("hc:rohan:t15")?.parentKey).toBeNull();
   roster.apply(event(1, "removed", "rohan/t7", {}));
-  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: null, workspaceId: "child" });
-  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "child" });
+  expect(get("hc:rohan:t10")).toMatchObject({ parentKey: null, workspaceId: "space:child" });
+  expect(get("hc:rohan:t11")).toMatchObject({ parentKey: "conv:hc:rohan:t10", workspaceId: "space:child" });
 });
 
 const rest = { name: "bash", argv: ["/bin/bash", "/home/test/alma-rest.sh"] };
@@ -328,7 +328,7 @@ test("read-only discovery keeps the document room when a connected machine is re
 });
 
 test("read-only grouping reads once at connect, on matching remote doc changes and after missed", async () => {
-  const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { labels: { "herdr.space": "fallback" } }),
+  const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { cwd: "", labels: { "herdr.space": "fallback" } }),
     agent("rohan/t9", { labels: { "herdr.tab": "tab-garden" } })];
   const machines = [{ name: "rohan", state: "connected" }, { name: "shire", state: "unreachable" }];
   const docs = new Map<string | undefined, unknown>([[undefined, garden("Garden")], ["rohan", garden("Remote")]]);
