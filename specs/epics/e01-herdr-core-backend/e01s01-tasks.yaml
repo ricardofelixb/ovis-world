@@ -24,7 +24,7 @@ tasks:
     description: "Turn terminals, machines and events into rosters"
     verify: "bun test --cwd companion test/hc/roster.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit"]
