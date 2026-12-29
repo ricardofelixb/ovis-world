@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod, symlink } from "node:fs/promises";
+import { chmod, mkdir, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { connectHc, type HcChannel } from "../../src/hc/client";
 import { hcDesk, type HcTerminals } from "../../src/hc/terminal";
@@ -258,3 +258,23 @@ test.skipIf(!root)("hire: browse, assign and dismiss a live stand-in in a Herdr 
     });
   } finally { hc.close(); }
 }, 16000);
+
+test.skipIf(!root)("hire: a same-named template cannot replace the selected executable", async () => {
+  const { root, target, signal, hc } = await scratchCore(null);
+  try {
+    const codex = join(root, "bin", "codex");
+    await Bun.write(codex, "#!/bin/sh\nexec sleep 15\n");
+    await chmod(codex, 0o700);
+    const templates = join(root, "config", "herdr-core", "templates");
+    await mkdir(templates, { recursive: true });
+    await Bun.write(join(templates, "codex.md"), "---\ncommand: cat\nready: quiet\n---\nTemplate body.\n");
+    await withDiscovery(() => target, async (scope, world) => {
+      const actions = hcHire(() => scope, world);
+      const { machines } = await actions.catalog(signal);
+      const receipt = await actions.hire(signal, machines, { machine_id: "local", cwd: root, kind: "codex" });
+      expect(receipt.status).toBe("started");
+      const terminal = await hc.call<Terminal>("terminal.get", { terminal: receipt.pane_id }, signal);
+      expect(terminal.argv).toEqual([codex, "--no-daemon"]);
+    });
+  } finally { hc.close(); }
+}, 8000);
