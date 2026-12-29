@@ -1,14 +1,14 @@
 story_id: e01s10
 title: "Read pull requests on the room\u2019s machine"
 spec: e01s10-pull-request-boards.md
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
     description: "Map gh list and view results to board and detail frames"
     verify: "bun test --cwd companion test/hc/pulls.test.ts -t mapping"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Bind room reads, paging, pause and validated opens to the IPC handler"
     verify: "bun test --cwd companion test/hc/pulls.test.ts test/ipc/schemas.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Check boards and held cards with missing optional fields"
     verify: "tools/godot-test.sh game/tests/presentation/pulls && tools/godot-test.sh game/tests/interaction"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["integration"]
@@ -32,7 +32,7 @@ tasks:
     description: "Exercise the room cwd and argv on an isolated core with stub gh"
     verify: "tools/hc-live.sh pulls"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Keep the whole companion green"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
