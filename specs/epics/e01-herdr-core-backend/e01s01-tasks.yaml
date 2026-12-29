@@ -16,7 +16,7 @@ tasks:
     description: "Resolve the local socket, the Windows pipe and the ssh command"
     verify: "bun test --cwd companion test/hc/endpoint.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["Security Review"]

@@ -5,7 +5,7 @@ const linux = (env: NodeJS.ProcessEnv = {}, toml?: string, runtime = false) => (
   env, platform: "linux" as const, home: "/home/test", uid: 123,
   exists: (path: string) => runtime && path === "/run/user/123", read: () => toml,
 });
-const socket = (path: string) => ({ kind: "socket", path });
+const socket = (path: string) => ({ kind: "socket", path } as const);
 
 test("honors hc's socket, config, runtime and session state precedence", () => {
   expect(hcTarget(undefined, linux({ HC_SOCKET: "/explicit.sock" }, "bad toml"))).toEqual(socket("/explicit.sock"));
