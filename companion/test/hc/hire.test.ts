@@ -95,6 +95,15 @@ test("catalog and hire preserve a live lead's space label without the layout doc
     no_parent: true, labels: { "herdr.space": "lab" } }]);
 }));
 
+test("offers an unnamed space by folder and returns its World ID while launching with the native ID", () => fixture(async f => {
+  f.roster.updateDocument("remote", readRooms({ spaces: [{ id: "lab", name: "", folder: "/shared/Garden", tabs: [] }] }));
+  const offered = await f.offered();
+  expect(offered[0]?.workspaces[0]).toEqual({ id: "space:lab", name: "Garden" });
+  expect(await f.actions.hire(f.signal, offered, { ...room, workspace_id: "space:lab" }))
+    .toMatchObject({ status: "started", workspace_id: "space:lab" });
+  expect(f.calls("terminal.run")[0]).toMatchObject({ on: "remote", cwd: "/shared/Garden", labels: { "herdr.space": "lab" } });
+}));
+
 test("a done agent can receive an assignment at a lettered native address", () => fixture(async f => {
   f.state.address = "remote/t1b";
   f.state.wait = "done";
