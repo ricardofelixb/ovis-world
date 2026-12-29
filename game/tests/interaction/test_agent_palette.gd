@@ -158,7 +158,7 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 	var palette := _mount(agents)
 	var seats: Seating = palette.get_meta(&"seats")
 	var keys := _keys(palette)
-	check(str(palette.rows[keys.find("a")].get("detail", "")) == "Garden · Sonnet · 0% context · high effort · Quota: 1h",
+	check(Palette._fit_detail(palette.rows[keys.find("a")], 552) == "Garden · Sonnet · 0% context · high effort · Quota: 1h",
 		"model, zero context, effort and quota belong to the same agent")
 	palette.search.text = "garden"
 	palette.search.text_changed.emit(palette.search.text)
@@ -167,13 +167,25 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 	var first: Dictionary = agents.a
 	first.quota = "30 min"
 	palette.update(agents, seats, _floors(seats), false)
-	check(str(palette.rows[keys.find("a")].get("detail", "")).ends_with("Quota: 30 min"), "quota changes live")
+	check(Palette._fit_detail(palette.rows[keys.find("a")], 552).ends_with("Quota: 30 min"), "quota changes live")
 	first.erase("quota")
 	palette.update(agents, seats, _floors(seats), false)
-	check(not "Quota" in str(palette.rows[keys.find("a")].get("detail", "")), "removed quota disappears")
-	check(str(palette.rows[keys.find("b")].get("detail", "")) == "Garden · Quota: 2h", "other agent keeps its own reading")
+	check(not "Quota" in Palette._fit_detail(palette.rows[keys.find("a")], 552), "removed quota disappears")
+	check(Palette._fit_detail(palette.rows[keys.find("b")], 552) == "Garden · Quota: 2h", "other agent keeps its own reading")
 	check(palette.selected == selected and palette.search.has_focus(), "label updates leave selection and focus alone")
 	palette.free()
+
+
+func test_distinct_quotas_fit_beside_long_metadata() -> void:
+	var detail := "ovis-world · 2 HELPERS · claude-sonnet-4-6 · 43% context · high effort"
+	for width: float in [300.0, 552.0]:
+		for quota: String in ["5h left", "1h left", "W".repeat(32)]:
+			var fitted := Palette._fit_detail({"detail":detail, "quota":quota}, width)
+			var label := "Quota: " + quota
+			check(fitted.begins_with("ovis-world") and (fitted.ends_with(label) if quota.length() < 32 else "Quota: W" in fitted),
+				"short quotas remain distinct, and long quotas keep their label")
+			check(ThemeDB.fallback_font.get_string_size(fitted, HORIZONTAL_ALIGNMENT_LEFT, -1, Palette.DETAIL_SIZE).x <= width,
+				"fitted detail stays within the row")
 
 
 func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:

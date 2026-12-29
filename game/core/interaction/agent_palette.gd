@@ -18,6 +18,8 @@ const FOOT := 40
 const ROW := 58
 const GROUP := 34
 const MAX_LIST_HEIGHT := 540
+const DETAIL_SEPARATOR := " · "
+const DETAIL_SIZE := 14
 
 ## Section headers are {"title"}; agent rows carry "key".
 var rows: Array[Dictionary] = []
@@ -85,7 +87,7 @@ func update(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: b
 	_seating = seating
 	_floors = floors
 	_stale = stale
-	_rebuild()
+	_rebuild(visible)
 
 
 func close() -> void:
@@ -102,24 +104,24 @@ func _row(key: String, agent: Dictionary, place: Vector2i) -> Dictionary:
 		detail.append(workspace)
 	if team.total and not _stale:
 		detail.append(team.summary())
+	var quota := ""
 	if not _stale:
 		var model := str(agent.get("modelLabel", ""))
 		var effort := str(agent.get("effort", ""))
-		var quota := str(agent.get("quota", ""))
+		quota = str(agent.get("quota", ""))
 		if model:
 			detail.append(model)
 		if agent.has("contextPercent"):
 			detail.append("%d%% context" % agent.contextPercent)
 		if effort:
 			detail.append(effort + " effort")
-		if quota:
-			detail.append("Quota: " + quota)
 	return {"key":key, "label":Board.agent_label(agent, _stale), "status":team.status,
-		"detail":" · ".join(detail), "workspace":workspace,
+		"detail":DETAIL_SEPARATOR.join(detail), "quota":quota, "workspace":workspace,
 		"machine":_floors[place.x - 1].machine, "place":place, "priority":team.priority}
 
 
-func _rebuild() -> void:
+func _rebuild(preserve_scroll := false) -> void:
+	var previous_index := _index(selected) if preserve_scroll and _needle == search.text else -1
 	_needle = search.text
 	var needle := _needle.strip_edges().to_lower()
 	var urgent: Array[Dictionary] = []
@@ -153,10 +155,11 @@ func _rebuild() -> void:
 		var machine := entry.machine + ("  ·  " + entry.part if entry.part else "")
 		rows.append({"title":"FLOOR %02d" % (i + 1), "machine":machine})
 		rows.append_array(groups[i])
-	if _index(selected) < 0:
+	var selected_index := _index(selected)
+	if selected_index < 0:
 		var keys := _keys()
 		selected = keys[0] if keys else ""
-	_layout()
+	_layout(selected_index >= 0 and selected_index == previous_index)
 
 
 static func _by_place(a: Dictionary, b: Dictionary) -> bool:
@@ -199,7 +202,7 @@ func _top(index: int) -> int:
 	return y
 
 
-func _layout() -> void:
+func _layout(preserve_scroll := false) -> void:
 	var screen := _shade.size
 	if screen.x <= 0 or screen.y <= 0:
 		return
@@ -215,11 +218,11 @@ func _layout() -> void:
 	search.size = Vector2(_plate.size.x - EDGE * 2, 40)
 	_list.position = Vector2(EDGE, HEAD)
 	_list.size = Vector2(_plate.size.x - EDGE * 2, _list_height)
-	_reveal()
+	_reveal(preserve_scroll)
 
 
-func _reveal() -> void:
-	var index := _index(selected)
+func _reveal(preserve_scroll := false) -> void:
+	var index := -1 if preserve_scroll else _index(selected)
 	if index >= 0:
 		var top := _top(index)
 		# Keep a section header in view with its first agent.
@@ -373,7 +376,20 @@ func _draw_agent(box: Rect2, row: Dictionary) -> void:
 	_text(_list, pos + Vector2(right - badge_w, 25), badge, 13, UiTheme.BRASS)
 	var width := right - badge_w - 12 - 118
 	_text(_list, pos + Vector2(118, 25), FloorPicker.fit_name(str(row.label), width, 19), 19, UiTheme.IVORY)
-	_text(_list, pos + Vector2(14, 47), FloorPicker.fit_name(str(row.detail), right - 14, 14), 14, UiTheme.MUTED)
+	_text(_list, pos + Vector2(14, 47), _fit_detail(row, right - 14), DETAIL_SIZE, UiTheme.MUTED)
+
+
+static func _fit_detail(row: Dictionary, width: float) -> String:
+	var detail: String = row.detail
+	if not row.quota:
+		return FloorPicker.fit_name(detail, width, DETAIL_SIZE)
+	# Fit the labeled quota separately so shortening the rest can't hide it.
+	var quota := FloorPicker.fit_name("Quota: " + str(row.quota), width / 2.0 if detail else width, DETAIL_SIZE)
+	if not quota:
+		return FloorPicker.fit_name(detail, width, DETAIL_SIZE)
+	var reserved := ThemeDB.fallback_font.get_string_size(DETAIL_SEPARATOR + quota, HORIZONTAL_ALIGNMENT_LEFT, -1, DETAIL_SIZE).x
+	detail = FloorPicker.fit_name(detail, width - reserved, DETAIL_SIZE)
+	return detail + DETAIL_SEPARATOR + quota if detail else quota
 
 
 func _text(canvas: Control, at: Vector2, text: String, px: int, color: Color, width := -1) -> void:
