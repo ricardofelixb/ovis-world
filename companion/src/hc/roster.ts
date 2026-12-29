@@ -202,7 +202,10 @@ export class HcRoster {
   private rosters(id?: string) {
     const rosters = new Map<string, MachineRoster & { rows: RosterRow[] }>();
     const links = id === undefined ? this.links.values() : [this.links.get(id)!];
-    for (const link of links) rosters.set(link.id, { ...link, rows: [] });
+    for (const link of links) {
+      const connected = link.state === "connected";
+      rosters.set(link.id, { ...link, drive: connected, observeAck: connected, rows: [] });
+    }
     for (const [address, terminal] of this.terminals) {
       const { machineId, paneId } = this.location(address);
       const machine = rosters.get(machineId);
@@ -265,13 +268,13 @@ export class HcRoster {
     }
   }
 
-  private dismiss(address: string, previous: Terminal) {
+  private dismiss(address: string, previous: Terminal, closed = false) {
     const { machineId, paneId } = this.location(address);
     // Dismiss only the published seat for this terminal, not a later occupant.
     const terminalId = this.seated.get(address);
     this.seated.delete(address);
     if (terminalId === `${paneId}:${previous.created_ms}` && this.links.get(machineId)?.state === "connected") {
-      this.publish({ kind: "dismiss", key: `conv:${machineId}:${paneId}`, machineId, paneId, terminalId, at: now() });
+      this.publish({ kind: "dismiss", key: `conv:${machineId}:${paneId}`, machineId, paneId, terminalId, at: now(), ...(closed && { closed: true }) });
     }
   }
 
@@ -289,7 +292,7 @@ export class HcRoster {
       if (type === "removed" || type === "finished") {
         this.terminals.delete(address);
         if (this.links.get(machineId)?.state === "connected") this.harnesses.delete(address);
-        this.dismiss(address, previous);
+        this.dismiss(address, previous, true);
       } else if (type === "foreground") {
         this.terminals.set(address, { ...previous, foreground: data as Terminal["foreground"] });
       } else if (type === "lost") {

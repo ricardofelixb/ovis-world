@@ -1151,9 +1151,10 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
 		and str(peer.frames[1].type) == "terminal.resize",
 		"begin sends terminal.resize immediately behind terminal.begin: %s" % [peer.frames])
-	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x)
-		and str(peer.frames[1].rows) == str(expected_16.y),
-		"immediate begin resize matches 16px target grid: %s" % peer.frames[1])
+	for frame: Dictionary in peer.frames:
+		check(str(frame.agent_key) == "a" and str(frame.get("cols")) == str(expected_16.x)
+			and str(frame.get("rows")) == str(expected_16.y),
+			"begin and immediate resize match 16px target grid: %s" % frame)
 
 	# Becoming ready deduplicates unchanged resize without sending a duplicate frame.
 	_ready_input("resize-lease")

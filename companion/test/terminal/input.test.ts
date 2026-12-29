@@ -1,9 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
-import * as ghostty from "../../src/ovis/ghostty";
+import * as ghostty from "../../src/terminal/ghostty";
 import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
-import { focusedTerminal } from "../../src/terminal/focus";
+import { focusedOvisTerminal as focusedTerminal } from "../fake-ovis/focused-terminal";
 import { startFakeOvis } from "../fake-ovis";
 import { replayBlocks } from "../fake-ovis/terminal";
 import { snapshot } from "../fake-ovis/scenario";

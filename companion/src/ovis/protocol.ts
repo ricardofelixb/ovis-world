@@ -6,7 +6,6 @@ export {
 } from "@ovis/protocol/conversation";
 export { cutText } from "@ovis/protocol/cut-text";
 export { patchFiles, patchText } from "@ovis/protocol/patch";
-export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
 // Upstream Ovis retired hosted voice input; keep the NDJSON event contract for older hosts.
 export type VoiceEvent =

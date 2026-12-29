@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import wasmFile from "@ovis/ghostty-wasm/ghostty-vt.wasm" with { type: "file" };
-import { GhosttyEngine } from "@ovis/ghostty-wasm/engine";
-import { GhosttyModule } from "@ovis/ghostty-wasm/module";
-import type { GhosttyRun } from "@ovis/ghostty-wasm/types";
-export type { EngineCell, EngineModes, EngineRowText, GhosttyImage, GhosttyPixels, GhosttyRun, WrittenColor } from "@ovis/ghostty-wasm/types";
+import wasmFile from "../../vendor/ghostty-wasm/ghostty-vt.wasm" with { type: "file" };
+import { GhosttyEngine } from "../../vendor/ghostty-wasm/engine";
+import { GhosttyModule } from "../../vendor/ghostty-wasm/module";
+import type { GhosttyRun } from "../../vendor/ghostty-wasm/types";
+export type { EngineCell, EngineModes, EngineRowText, GhosttyImage, GhosttyPixels, GhosttyRun, WrittenColor } from "../../vendor/ghostty-wasm/types";
 
 export type CursorStyle = "bar" | "block" | "underline" | "hollow";
 export interface EngineCursor {

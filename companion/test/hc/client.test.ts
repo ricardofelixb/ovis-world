@@ -28,7 +28,7 @@ test("negotiates a split hello and registers streams before coalesced frames", a
     expect(client.core).toEqual(core);
     expect(server.calls[0]).toMatchObject({ jsonrpc: "2.0", method: "hello", params: { generation: 1, framed: true } });
     expect(await client.stream("events.subscribe", {}, {
-      data: bytes => received.push(bytes.toString()),
+      data(bytes) { received.push(bytes.toString()); },
       control: (kind, bytes) => received.push(`${kind}:${bytes}`),
       close: bytes => { received.push(bytes.toString()); done.resolve(); },
     })).toMatchObject({ seq: 2 });

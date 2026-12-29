@@ -3,7 +3,7 @@ import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { deskPreviews } from "../../src/ovis/preview";
-import { focusedTerminal } from "../../src/terminal/focus";
+import { focusedOvisTerminal as focusedTerminal } from "../fake-ovis/focused-terminal";
 import { speechChunks, speechText } from "../../src/voice/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";

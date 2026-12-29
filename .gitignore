@@ -1,7 +1,8 @@
 /tools/bin/
 .godot/
 /companion/node_modules/
-/companion/vendor/
+/companion/vendor/ovis/
+/companion/vendor/ovis-fork/
 /review/out/
 /review/perf/out/
 /config.json

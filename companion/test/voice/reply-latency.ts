@@ -4,7 +4,7 @@ import { emptyWorld, reduce } from "../../src/model";
 import { deskActivity } from "../../src/ovis/activity";
 import { discover } from "../../src/ovis/discovery";
 import { deskPreviews } from "../../src/ovis/preview";
-import { focusedTerminal } from "../../src/terminal/focus";
+import { focusedOvisTerminal as focusedTerminal } from "../fake-ovis/focused-terminal";
 import { speechEngine } from "../../src/voice/engine";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";

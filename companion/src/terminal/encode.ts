@@ -1,5 +1,9 @@
-import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
+
+// A draft inserts one line without Enter; controls and malformed Unicode are not literal text.
+export function insertTextProblem(text: string) {
+  return !text || text.length > 32_768 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u.test(text);
+}
 
 export interface TerminalInputModes {
   readonly altScreen: boolean;
@@ -215,7 +219,7 @@ export function encodeTerminalKey(
   { key, text, shift, ctrl, alt }: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">,
   agentKind?: string | null,
 ): string | undefined {
-  if (key === "") return ctrl || alt || insertTextProblem(text) || /[\u2028\u2029]/.test(text) ? undefined : text;
+  if (key === "") return ctrl || alt || insertTextProblem(text) ? undefined : text;
   if (text !== "") return;
   // Ovis terminalTyping.ts overrides the terminal encoder for agent newlines and word erase.
   if (key === "Enter" && !ctrl && !alt) {

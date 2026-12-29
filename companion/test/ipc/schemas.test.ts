@@ -315,6 +315,12 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     { input_id: "" }, { shift: 1 }, { ctrl: null }, { alt: "no" }]) {
     expect(validate({ ...wheel, ...invalid })).toBeFalse();
   }
+  const { cols, rows: beginRows, ...begin } = frame("terminal.begin");
+  expect(validate(begin)).toBeTrue();
+  expect(validate({ ...begin, cols: 1000, rows: 500 })).toBeTrue();
+  for (const invalid of [{ cols }, { rows: beginRows }, { cols: 0, rows: 24 }, { cols: 80, rows: 501 }]) {
+    expect(validate({ ...begin, ...invalid })).toBeFalse();
+  }
   const resize = frame("terminal.resize");
   expect(resize).toBeDefined();
   expect(validate({ ...resize, cols: 1, rows: 1 })).toBeTrue();

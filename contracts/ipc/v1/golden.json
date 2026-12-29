@@ -35,7 +35,7 @@
   {"v":1,"type":"file.chunk","stream_id":5,"seq":0,"format":5},
   {"v":1,"type":"file.end","stream_id":5,"error":"not_found"},
   {"v":1,"type":"file.close","stream_id":5},
-  {"v":1,"type":"terminal.begin","agent_key":"term:sky:p"},
+  {"v":1,"type":"terminal.begin","agent_key":"term:sky:p","cols":120,"rows":40},
   {"v":1,"type":"terminal.state","agent_key":"term:sky:p","input_id":"lease","ready":true,"message":""},
   {"v":1,"type":"terminal.key","agent_key":"term:sky:p","input_id":"lease","key":"Enter","text":"","shift":false,"ctrl":false,"alt":false},
   {"v":1,"type":"terminal.wheel","agent_key":"term:sky:p","input_id":"lease","delta":1,"col":10,"row":5,"shift":false,"ctrl":false,"alt":false},

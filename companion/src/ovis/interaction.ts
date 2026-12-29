@@ -3,7 +3,8 @@ import { paneSessionKey, sameAgentSession } from "@ovis/protocol/live-session";
 import type { AgentRecord } from "../model";
 import type { TerminalKey, TerminalWheel } from "../terminal/input";
 import type { TerminalScreen } from "../terminal/screen";
-import { insertTextProblem, type ClientMessage, type ServerFeature, type ServerMessage } from "./protocol";
+import { insertTextProblem } from "../terminal/encode";
+import type { ClientMessage, ServerFeature, ServerMessage } from "./protocol";
 import { canDrive } from "./send";
 
 // Receipts carry no attachment id. Number them per process, so a late receipt
@@ -263,7 +264,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   }
   async function insert(input_id: string, text: string, take: AbortSignal, safe: () => boolean) {
     if (!owner || !id || input_id !== id || !features.has("terminal-insert") || take.aborted || !safe() ||
-        insertTextProblem(text) || /[\u2028\u2029]/.test(text)) return false;
+        insertTextProblem(text)) return false;
     const signal = AbortSignal.any([owner.signal, take, AbortSignal.timeout(5000)]);
     const identity = await verify(signal, true).catch(() => undefined);
     if (!identity || signal.aborted || !features.has("terminal-insert") || !safe()) return false;

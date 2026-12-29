@@ -3,13 +3,15 @@ import { StringDecoder } from "node:string_decoder";
 import { connectHc, type HcTarget } from "./client";
 import { HcRoster, type Machine, type Publish, type TerminalEvent, type TerminalSnapshot } from "./roster";
 import { readRooms } from "./rooms";
+import type { HcTerminals } from "./terminal";
 
 type Client = Awaited<ReturnType<typeof connectHc>>;
 type Notice = { method: "event"; params: TerminalEvent } | { method: "missed"; params: TerminalSnapshot };
 const MAX_LINE = 16 * 1024 * 1024;
 const HERDR_APP = "herdr-app";
 
-async function observe(client: Client, roster: HcRoster, signal: AbortSignal, connected: () => void) {
+async function observe(client: Client, roster: HcRoster, signal: AbortSignal, connected: () => void,
+  activate: () => void) {
   const decoder = new StringDecoder("utf8");
   let tail = "";
   let pending: Notice[] = [];
@@ -113,6 +115,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
   const current = await machines();
   const documents = await readDocuments([undefined, ...connectedNames(current)]);
   signal.throwIfAborted();
+  activate();
   roster.start(initial, current, documents);
   connected();
   ready = true;
@@ -123,7 +126,8 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
   }
 }
 
-export async function discoverHc(target: () => HcTarget, owner: AbortSignal, publish: Publish, state: (value: string) => void) {
+export async function discoverHc(target: () => HcTarget, owner: AbortSignal, publish: Publish, state: (value: string) => void,
+  terminals?: (connection?: HcTerminals) => void) {
   let joined = false;
   let previous: { key: string; roster: HcRoster } | undefined;
   while (!owner.aborted) {
@@ -140,14 +144,16 @@ export async function discoverHc(target: () => HcTarget, owner: AbortSignal, pub
       if (previous?.key !== key) {
         previous = { key, roster: new HcRoster(id, endpoint.kind === "ssh" ? endpoint.host : client.core.name, publish) };
       }
-      await observe(client, previous.roster, signal, () => {
+      const connection = { client, roster: previous.roster };
+      await observe(client, connection.roster, signal, () => {
         joined = online = true;
         state("connected");
-      });
+      }, () => terminals?.(connection));
     } catch {
       // Errors can carry endpoint paths, terminal contents or remote output.
       // Only publish the generic state, never the error itself.
     } finally {
+      terminals?.();
       scope.abort();
       client?.close();
     }

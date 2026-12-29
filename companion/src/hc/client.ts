@@ -5,10 +5,13 @@ export type HcTarget = { kind: "socket"; path: string } | { kind: "ssh"; host: s
 const MAX_PAYLOAD = 16 * 1024 * 1024;
 const HEADER = 9;
 const DATA = 0, CREDIT = 1, CLOSE = 2;
+export const RESIZE = 3;
+export type HcChannel = { data(text: string): boolean; resize(cols: number, rows: number): void; close(): void };
 
 type Handlers = {
-  data(bytes: Buffer): void;
+  data(bytes: Buffer): number | void;
   close?(bytes: Buffer): void;
+  disconnect?(): void;
   control?(kind: number, bytes: Buffer): void;
 };
 type Reply = { id: number; result?: unknown; error?: { data?: { kind?: string } } };
@@ -46,6 +49,7 @@ export async function connectHc(target: HcTarget, signal: AbortSignal) {
     failure = error;
     signal.removeEventListener("abort", abort);
     for (const call of requests.values()) call.reject(error);
+    for (const handlers of streams.values()) handlers.disconnect?.();
     streams.clear();
     input.destroy();
     if (output !== input) output.destroy();
@@ -65,10 +69,10 @@ export async function connectHc(target: HcTarget, signal: AbortSignal) {
     const handlers = streams.get(channel);
     if (!handlers) return;
     if (kind === DATA) {
-      handlers.data(bytes);
-      if (failure || !bytes.length) return;
+      const consumed = handlers.data(bytes) ?? bytes.length;
+      if (failure || !consumed || streams.get(channel) !== handlers) return;
       const credit = Buffer.alloc(4);
-      credit.writeUInt32LE(bytes.length);
+      credit.writeUInt32LE(consumed);
       output.write(frame(channel, CREDIT, credit));
     } else if (kind === CLOSE) {
       streams.delete(channel);
@@ -140,19 +144,39 @@ export async function connectHc(target: HcTarget, signal: AbortSignal) {
   }
 
   try {
-    const hello = await request<Hello>("hello", { generation: 1, framed: true }, AbortSignal.timeout(5000));
+    const hello = await request<Hello>("hello", { generation: 1, framed: true, resize_notifications: true }, AbortSignal.timeout(5000));
     if (hello?.framed !== true || hello.generation !== 1 || typeof hello.core?.id !== "string" || typeof hello.core.name !== "string") {
       throw new Error("Invalid hc hello");
     }
     return {
       core: hello.core, call: request, closed, close: () => close(),
-      stream<T extends { channel: number }>(method: string, params: object, handlers: Handlers) {
-        return request<T>(method, params, AbortSignal.timeout(5000), result => {
+      stream<T extends { channel: number }>(method: string, params: object, handlers: Handlers,
+        opened?: (result: T, stream: HcChannel) => void) {
+        // Keep a pending attach registered until the core replies, even if the seat ends.
+        // Its late channel needs a CLOSE before the first frame can be dispatched.
+        return request<T>(method, params, opened ? undefined : AbortSignal.timeout(5000), result => {
           const channel = result?.channel;
           if (!Number.isInteger(channel) || channel <= 0 || channel > 0xffffffff || streams.has(channel)) {
             throw new Error("Invalid hc stream channel");
           }
           streams.set(channel, handlers);
+          const send = (kind: number, bytes: Buffer) => {
+            if (failure || streams.get(channel) !== handlers) return false;
+            output.write(frame(channel, kind, bytes));
+            return true;
+          };
+          opened?.(result, {
+            data: text => send(DATA, Buffer.from(text)),
+            resize(cols, rows) {
+              const bytes = Buffer.alloc(4);
+              bytes.writeUInt16LE(cols);
+              bytes.writeUInt16LE(rows, 2);
+              send(RESIZE, bytes);
+            },
+            close() {
+              if (send(CLOSE, Buffer.alloc(0))) streams.delete(channel);
+            },
+          });
         });
       },
     };

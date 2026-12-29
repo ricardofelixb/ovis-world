@@ -70,7 +70,8 @@ test("keeps native addresses distinct, publishes path-free rows and no unmigrate
   expect(Object.keys(world().agents)).toEqual(["conv:ssh-box:t7", "conv:rohan:t7"]);
   expect(world().agents["conv:rohan:t7"]).toMatchObject({ terminalId: "t7:123", workspaceLabel: "orchard", attention: "blocked",
     finish: { epoch: "123", id: 3 }, target: { binding: "t7:123" } });
-  expect(Object.values(world().agents["conv:rohan:t7"]!.capabilities).every(flag => !flag)).toBe(true);
+  expect(world().agents["conv:rohan:t7"]!.capabilities).toEqual({ view: true, send: false, seen: false, speak: false, dictate: false });
+  expect(world().machines.rohan?.drive).toBeTrue();
   expect(JSON.stringify(events)).not.toContain("/private");
   roster.apply(event(6, "size", "rohan/t7", { cols: 90, rows: 20 }));
   roster.apply(event(7, "status", "rohan/t7", { status: { state: "error", app: "codex" } }));

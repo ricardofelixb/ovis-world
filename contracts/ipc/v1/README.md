@@ -108,7 +108,7 @@ Send `file.close` when the player leaves before the end, which cancels the read.
 
 ## Focused terminal
 
-`focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.
+`focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`, with `cols` and `rows` together when a panel or fullscreen grid is available. They use the same limits as `terminal.resize`. A reader without a 2D panel omits both and uses the observed grid. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.
 
 Each `terminal.key` names the agent and current grant. Send a named key or a Ctrl/Alt physical ASCII key with empty `text`, otherwise printable Unicode with empty `key`. Never buffer or replay keys. Terminal keys don't request speech.
 
