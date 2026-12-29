@@ -3,6 +3,24 @@ import Ajv from "ajv";
 
 const root = `${import.meta.dir}/../../../contracts/ipc/v1`;
 
+test("retired notebook and subscription frames are no longer valid", async () => {
+  const schema = await Bun.file(`${root}/message.schema.json`).json();
+  const validate = new Ajv({ strictTypes: true }).compile(schema);
+  const path = "Garden/Plan.md";
+  const text = "Plant mint";
+  for (const frame of [
+    { type: "notes.list" },
+    { type: "notes.read", path },
+    { type: "notes.create", path, text },
+    { type: "notes.save", path, text, revision: "a".repeat(64) },
+    { type: "notes.result", paths: [path] },
+    { type: "usage.read" },
+    { type: "usage.report", plans: [] },
+  ]) {
+    expect(validate({ v: 1, id: "retired-1", ...frame }), frame.type).toBeFalse();
+  }
+});
+
 test("every v1 frame has a golden example and rejects invalid versions and missing fields", async () => {
   const schema = await Bun.file(`${root}/message.schema.json`).json();
   const examples = await Bun.file(`${root}/golden.json`).json();

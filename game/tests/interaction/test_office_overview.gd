@@ -1215,8 +1215,10 @@ func test_full_floor_swap_uses_the_selected_lead_and_keeps_both_sessions() -> vo
 	NavigationServer3D.free_rid(map)
 
 
-func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
+func test_laptop_shortcuts_and_terminal_input_without_notebooks() -> void:
 	_office()
+	check(not controls.pointer.targets.any(func(target: Desktop.Target) -> bool: return target.action == "Open notebook"),
+		"no notebook targets in the office")
 	var map := _navigation_map()
 	var chord := _key(KEY_D)
 	chord.alt_pressed = true
@@ -1226,14 +1228,24 @@ func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
 	check(not controls.walk.seated and binder.seating.location("a").y > 12, "stand and send on break")
 	var home := binder.seating.home("a")
 	controls._fade_to(controls._people["a"])
-	var notebook := _key(KEY_N, true)
-	notebook.ctrl_pressed = true
-	root.push_input(notebook)
-	check(controls.notes.visible and controls.notes._project.text == "Garden", "open the workspace notebook at the laptop")
-	root.push_input(_key(KEY_ESCAPE))
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant"})
+	peer.frames.clear()
+	var letter := _key(KEY_B)
+	letter.unicode = KEY_B + 32
+	root.push_input(letter)
+	var old_chord := _key(KEY_N, true)
+	old_chord.ctrl_pressed = true
+	root.push_input(old_chord)
+	var keys := peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "terminal.key")
+	check(keys.size() == 2 and str(keys[0].text) == "b" and str(keys[1].key) == "n"
+		and str(keys[1].ctrl) == "true" and str(keys[1].shift) == "true",
+		"both old shortcuts reach the seated terminal")
+	check(not peer.frames.any(func(frame: Dictionary) -> bool: return str(frame.type).begins_with("notes.")),
+		"neither key sends a notebook request")
+	peer.frames.clear()
 	root.push_input(chord)
 	check(binder.seating.location("a").y == home, "recall from laptop")
-	check(not _leaked(), "no shortcuts reach the shell")
+	check(not _leaked(), "recall does not reach the shell")
 	controls._cancel()
 	_teardown()
 	NavigationServer3D.free_rid(map)

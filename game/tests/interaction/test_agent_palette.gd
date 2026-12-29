@@ -150,6 +150,45 @@ func test_live_roster_keeps_selection_on_the_same_agent_or_clamps() -> void:
 	palette.free()
 
 
+func test_agent_details_update_independently_in_the_open_palette() -> void:
+	var agents := {
+		"a":_agent("m1", "A", "Garden", {"modelLabel":"Sonnet", "contextPercent":0, "effort":"high", "quota":"1h"}),
+		"b":_agent("m1", "B", "Garden", {"quota":"2h"}),
+	}
+	var palette := _mount(agents)
+	var seats: Seating = palette.get_meta(&"seats")
+	var keys := _keys(palette)
+	check(str(palette.rows[keys.find("a")].get("detail", "")) == "Garden  ·  Sonnet  ·  0% context  ·  high effort  ·  Quota: 1h",
+		"model, zero context, effort and quota belong to the same agent")
+	palette.search.text = "garden"
+	palette.handle(_key(KEY_DOWN))
+	var selected := palette.selected
+	var first: Dictionary = agents.a
+	first.quota = "30 min"
+	palette.update(agents, seats, _floors(seats), false)
+	check(str(palette.rows[keys.find("a")].get("detail", "")).ends_with("Quota: 30 min"), "quota changes live")
+	first.erase("quota")
+	palette.update(agents, seats, _floors(seats), false)
+	check(not "Quota" in str(palette.rows[keys.find("a")].get("detail", "")), "removed quota disappears")
+	check(str(palette.rows[keys.find("b")].get("detail", "")) == "Garden  ·  Quota: 2h", "other agent keeps its own reading")
+	check(palette.selected == selected and palette.search.has_focus(), "label updates leave selection and focus alone")
+	palette.free()
+
+
+func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
+	var palette := _mount({
+		"a":_agent("m1", "A", "Garden", {"quota":"W".repeat(32)}),
+		"b":_agent("m1", "B", "Garden"),
+	})
+	palette._shade.size = Vector2(390, 520)
+	palette._layout()
+	palette.search.text = "garden"
+	palette.handle(_key(KEY_DOWN))
+	check(palette._list.position.y == Palette.HEAD and palette._list.clip_contents, "list starts under the search box")
+	check(palette.selected == "b" and palette.search.has_focus(), "arrow navigation and focus survive narrow rows")
+	palette.free()
+
+
 func test_arrows_skip_headers_and_enter_chooses() -> void:
 	chosen.clear()
 	var palette := _mount(_roster())
