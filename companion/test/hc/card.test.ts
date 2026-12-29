@@ -81,7 +81,7 @@ async function fixture({ via = "vps" as const, available = true } = {}) {
   };
 }
 
-const enter = { type: "terminal.key", agent_key: key, input_id: "seat-1", key: "Enter", mods: 0 } as const;
+const enter = { type: "terminal.key", agent_key: key, input_id: "seat-1", key: "Enter", text: "", shift: false, ctrl: false, alt: false } as const;
 
 test("dictation is local with a stale hosted setting, inserts once and drops racing Enter", async () => {
   await using f = await fixture();
