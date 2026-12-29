@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { connectHc } from "../../src/hc/client";
+import { connectHc, type HcChannel } from "../../src/hc/client";
+import { hcDesk, type HcTerminals } from "../../src/hc/terminal";
+import { focusedTerminal } from "../../src/terminal/focus";
+import type { Send } from "../../src/ipc/server";
 import { discoverHc } from "../../src/hc/discovery";
 import { until } from "../voice/fake-engine";
 import { HcRoster, type Machine, type Terminal, type TerminalSnapshot } from "../../src/hc/roster";
@@ -10,7 +13,7 @@ import { emptyWorld, reduce } from "../../src/model";
 
 const root = process.env.OVIS_HC_LIVE_ROOT;
 
-async function scratchCore() {
+async function scratchCore(program = "sleep") {
   const { HC_SESSION, HC_SOCKET, HC_TERMINAL_ID, XDG_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME } = process.env;
   if (!root?.startsWith("/tmp/ovis-hc.") || HC_SESSION !== basename(root) || HC_SOCKET !== undefined || HC_TERMINAL_ID !== undefined
     || XDG_RUNTIME_DIR !== join(root, "run") || XDG_CONFIG_HOME !== join(root, "config") || XDG_STATE_HOME !== join(root, "state")) {
@@ -21,11 +24,11 @@ async function scratchCore() {
     throw new Error("Refusing to connect outside the scratch hc session");
   }
 
-  const sleep = Bun.which("sleep");
-  if (!sleep) throw new Error("The live fixture needs sleep on PATH");
+  const sleep = Bun.which("sleep"), executable = Bun.which(program);
+  if (!sleep || !executable) throw new Error(`The live fixture needs sleep and ${program} on PATH`);
   const pi = join(root, "pi");
-  await symlink(sleep, pi);
-  const signal = AbortSignal.timeout(7000);
+  await symlink(executable, pi);
+  const signal = AbortSignal.timeout(9000);
   const hc = await connectHc(target, signal);
   return { root, target, pi, sleep, signal, hc };
 }
@@ -97,3 +100,91 @@ test.skipIf(!root)("rooms: reads a live Herdr document and parent chain without 
     hc.close();
   }
 }, 8000);
+
+async function liveDesk(run: (desk: {
+  get(): Promise<Terminal>; read(): Promise<string>; viewer(): Promise<HcChannel>;
+  focus: ReturnType<typeof focusedTerminal>; key: string;
+  paint(cols: number, rows: number, fixed: boolean, text: string): Promise<void>;
+}) => Promise<void>) {
+  const { root, target, pi, signal, hc } = await scratchCore("sh");
+  const owner = new AbortController();
+  let watching: Promise<void> | undefined;
+  let terminal: string | undefined;
+  let scope: HcTerminals | undefined;
+  const frames: Parameters<Send>[0][] = [];
+  const focus = focusedTerminal(hcDesk(() => scope), frame => { frames.push(frame); }, () => false);
+  try {
+    const { address } = await hc.call<Terminal>("terminal.run", { argv: [pi, "-c",
+      `printf 'live fixture\\n'; while IFS= read -r line; do printf 'got:%s\\n' "$line"; done`],
+      cwd: root, no_parent: true, size: { cols: 200, rows: 120 } }, signal);
+    terminal = address;
+    const key = `conv:local:${address}`;
+    let world = emptyWorld();
+    watching = discoverHc(() => target, owner.signal, event => {
+      world = reduce(world, event, { readOnly: true }).model;
+      focus(world, key);
+    }, () => {}, connection => { scope = connection; });
+    await until(() => world.agents[key]);
+    const get = () => hc.call<Terminal>("terminal.get", { terminal }, signal);
+    const read = async () => (await hc.call<{ text: string }>("terminal.read", { terminal }, signal)).text;
+    const viewer = async () => {
+      const { promise, resolve } = Promise.withResolvers<HcChannel>();
+      const { cols, rows } = await get();
+      await hc.stream("terminal.attach", { terminal, observe: false, cols, rows },
+        { data() {} }, (_reply, channel) => resolve(channel));
+      return promise;
+    };
+    const paint = (cols: number, rows: number, fixed: boolean, text: string) => until(() => frames.some(f =>
+      f.type === "desk.terminal.grid" && f.cols === cols && f.rows === rows && Boolean(f.fixed) === fixed && JSON.stringify(f.runs).includes(text)));
+    await run({ get, read, viewer, focus, key, paint });
+  } finally {
+    focus.dispose();
+    owner.abort();
+    try {
+      await watching;
+      if (terminal) await hc.call("terminal.kill", { terminal }, signal);
+    } finally { hc.close(); }
+  }
+}
+
+test.skipIf(!root)("watch: paints the live PTY and follows a different viewer without resizing", async () => {
+  await liveDesk(async ({ get, viewer, paint }) => {
+    await paint(200, 120, true, "live fixture");
+    expect(await get()).toMatchObject({ cols: 200, rows: 120 });
+    const other = await viewer();
+    other.resize(90, 25);
+    await paint(90, 25, true, "live fixture");
+    expect(await get()).toMatchObject({ cols: 90, rows: 25 });
+    other.close();
+  });
+}, 10000);
+
+test.skipIf(!root)("type: applies the seated and fullscreen sizes, then lets another viewer take over", async () => {
+  await liveDesk(async ({ get, read, viewer, focus, key: agent_key, paint }) => {
+    await paint(200, 120, true, "live fixture");
+    focus.action({ type: "terminal.begin", agent_key, cols: 100, rows: 30 });
+    await paint(100, 30, false, "live fixture");
+    expect(await get()).toMatchObject({ cols: 100, rows: 30 });
+    const input_id = focus.inputId(agent_key)!;
+    expect(input_id).toBeTruthy();
+    const enter = { type: "terminal.key", agent_key, input_id, key: "Enter", text: "", shift: false, alt: false, ctrl: false } as const;
+    focus.action({ ...enter, key: "", text: "hello" });
+    focus.action(enter);
+    await until(async () => (await read()).includes("got:hello"));
+    expect((await read()).match(/got:hello/g)).toHaveLength(1);
+    for (const [cols, rows] of [[160, 50], [100, 30]] as const) {
+      focus.action({ type: "terminal.resize", agent_key, cols, rows });
+      await until(async () => { const size = await get(); return size.cols === cols && size.rows === rows; });
+    }
+    focus.action({ type: "terminal.end", agent_key });
+    expect(focus.inputId(agent_key)).toBeUndefined();
+    // hc returns to its headless grid when its last active viewer leaves.
+    await paint(200, 120, true, "got:hello");
+    expect(await get()).toMatchObject({ cols: 200, rows: 120 });
+    const other = await viewer();
+    other.resize(90, 25);
+    await paint(90, 25, true, "got:hello");
+    expect(await get()).toMatchObject({ cols: 90, rows: 25 });
+    other.close();
+  });
+}, 10000);

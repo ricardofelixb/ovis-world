@@ -199,6 +199,8 @@ func test_standalone_pointer_waits_for_laptop_and_cancels_pending_grant_on_move(
 	check(reader.panel.material_override == screen.material_override, "laptop and enlarged view share the display")
 	reader.request_grant()
 	check(str(_events().back()) == "terminal.begin", "explicit grant only")
+	var request: Dictionary = office.peer.frames.back()
+	check(not request.has("cols") and not request.has("rows"), "XR grant keeps the observed grid")
 	binder.move_lead("a", 3, map)
 	check(not reader.validate() and reader.focused_key.is_empty() and not reader.panel.visible,
 		"depart on move before the lid closes")

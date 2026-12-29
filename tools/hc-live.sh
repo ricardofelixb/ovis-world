@@ -2,8 +2,8 @@
 # Run a live test without touching the user's herdr-core session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# != 1 || ( $1 != connect && $1 != rooms ) ]]; then
-    echo 'Usage: tools/hc-live.sh {connect|rooms}' >&2
+if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type ) ]]; then
+    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type}' >&2
     exit 2
 fi
 bun=$(bun -e 'console.log(process.execPath)')
