@@ -6,6 +6,20 @@ export function configDirectory(env: Record<string, string | undefined>): string
     || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
 }
 
+type WorldSettings = { url?: unknown; token_env?: unknown; ssh?: unknown };
+
+export async function worldSettings(env = process.env): Promise<WorldSettings> {
+  const file = Bun.file(join(configDirectory(env), "ovis-world/config.json"));
+  let settings: unknown;
+  try { settings = await file.json(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw error;
+  }
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("Invalid World config");
+  return settings;
+}
+
 /** World's own data folder. */
 export function dataDirectory(env: Record<string, string | undefined>, platform: string = process.platform): string {
   const root = platform === "win32" ? env.LOCALAPPDATA || join(homedir(), "AppData/Local")

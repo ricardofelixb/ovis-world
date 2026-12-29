@@ -32,7 +32,7 @@ tasks:
     description: "Use hc in main.ts when no url is set, and print the not-found state in the lift"
     verify: "bun test --cwd companion test/hc/companion.test.ts && tools/integration.sh arrival"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]

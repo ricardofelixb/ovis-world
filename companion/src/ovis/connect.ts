@@ -1,15 +1,12 @@
 import type { VoiceConfig } from "../voice/dictation";
-import { configDirectory } from "../platform/config";
+import { configDirectory, worldSettings } from "../platform/config";
 import { join } from "node:path";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "@ovis/sdk/core";
 
 type Environment = Record<string, string | undefined>;
 
-export async function configuredHost(env: Environment = process.env): Promise<HttpTransportOptions> {
-  const dir = configDirectory(env);
-  const file = Bun.file(join(dir, "ovis-world/config.json"));
-  if (!await file.exists()) throw new Error("Ovis URL not configured");
-  return hostOptions(await file.json(), env);
+export async function configuredHost(env: Environment = process.env, settings?: Awaited<ReturnType<typeof worldSettings>>): Promise<HttpTransportOptions> {
+  return hostOptions(settings ?? await worldSettings(env), env);
 }
 
 function hostOptions({ url, token_env }: { url?: unknown; token_env?: unknown }, env: Environment): HttpTransportOptions {

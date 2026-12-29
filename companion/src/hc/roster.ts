@@ -122,6 +122,8 @@ export class HcRoster {
     }
   }
 
+  isNew(seq: number) { return seq > this.seq; }
+
   updateMachines(machines: Machine[]) {
     this.readMachines(machines);
     for (const [id, machine] of this.rosters()) this.publishRoster(id, machine);
