@@ -3,7 +3,7 @@ extends SceneTree
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
 const Link = preload("res://core/link/link.gd")
-const AGENT := "conv:local:lunar"
+const AGENT := "conv:local:p1"
 var welcomes := 0
 
 
@@ -32,13 +32,13 @@ func _run() -> void:
 		if frame.type == "welcome":
 			welcomes += 1
 	)
-	var bootstrap := OS.read_string_from_stdin().strip_edges().split(" ")
-	link.connect_local(bootstrap[0].to_int(), bootstrap[1])
-	process_frame.connect(link.poll)
+	session.start_desktop()
 	while not mirror.agents.has(AGENT):
 		await process_frame
 	session.focus(AGENT)
-	# The fake host advances to 'done' only after observing the attach.
+	while view.grid_size == Vector2i.ZERO:
+		await process_frame
+	print("attached")
 	while mirror.agents[AGENT].attention != "done":
 		await process_frame
 	var before := mirror.rev
@@ -59,6 +59,4 @@ func _run() -> void:
 		and session.terminal_view == view and view.is_inside_tree() \
 		and mirror.agents[AGENT].attention == "working"
 	print("welcomes=%d rev=%d->%d switch=%dms kept=%s" % [welcomes, before, mirror.rev, elapsed, kept])
-	process_frame.disconnect(link.poll)
-	link.stop()
 	quit(0 if kept else 1)

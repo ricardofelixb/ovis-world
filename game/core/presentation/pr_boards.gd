@@ -8,7 +8,6 @@ signal changed
 
 const SessionState = preload("res://core/session.gd")
 const PrBoard = preload("pr_board.gd")
-const MAX_AHEAD := 16
 
 var boards: Array[PrBoard] = []
 var floor_number := 0
@@ -17,7 +16,6 @@ var _rooms: Array[Array] = []
 var _pages: Array[int] = []
 var _pc := ""
 var _live := false
-var _ahead := []
 var _sent := {}
 
 
@@ -41,12 +39,10 @@ func _on_input_focus_changed(_active: bool) -> void:
 
 
 ## `rooms` holds each room's [machine, workspace], or [] when it is vacant.
-## `ahead` names the PCs of the other floors, so their boards are full on arrival.
-func show_rooms(rooms: Array[Array], number: int, pc: String, live: bool, ahead: Array = []) -> void:
+func show_rooms(rooms: Array[Array], number: int, pc: String, live: bool) -> void:
 	floor_number = number
 	_pc = pc
 	_live = live
-	_ahead = ahead.slice(0, MAX_AHEAD)
 	for i in boards.size():
 		if rooms[i] != _rooms[i]:
 			boards[i].clear()
@@ -100,8 +96,6 @@ func _watch() -> void:
 			if entry not in rooms:
 				rooms.append(entry)
 	var frame := {"v":1, "type":"prs.watch", "rooms":rooms, "paused":not _live or not _session.has_input_focus}
-	if _ahead:
-		frame["ahead"] = _ahead
 	if frame == _sent or (_sent.is_empty() and (rooms.is_empty() or frame.paused)):
 		return
 	_sent = frame
@@ -130,5 +124,4 @@ func _exit_tree() -> void:
 		if _session.input_focus_changed.is_connected(_on_input_focus_changed):
 			_session.input_focus_changed.disconnect(_on_input_focus_changed)
 		_rooms.clear()
-		_ahead.clear()
 		_watch()

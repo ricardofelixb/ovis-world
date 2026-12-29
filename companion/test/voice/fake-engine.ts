@@ -1,11 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { OvisEvent } from "../../src/model";
 import type { SpeechEngine } from "../../src/voice/engine";
 import { dataDirectory } from "../../src/platform/config";
 import { engineBinary, voiceRelease } from "../../src/voice/install";
 import type { SpeechVoice } from "../../src/voice/speech";
-import { speech } from "../fake-ovis/voice";
 import { testProfile } from "../profile";
 
 export type SpeechRequest = { text: string; voice: SpeechVoice };
@@ -57,12 +55,23 @@ export function stubEngine(speak: Speak = () => speech(), installed = () => true
   return engine;
 }
 
-// Discovery doesn't know about the engine. The companion marks each roster it publishes.
-export function withSpeech(event: OvisEvent, speechInstalled = true): OvisEvent {
-  for (const machine of event.kind === "roster" ? [event.machine] : event.kind === "snapshot" ? event.machines : []) {
-    machine.speechInstalled = speechInstalled;
-  }
-  return event;
+// A Pocket TTS WAV response: 10 ms mono PCM silence at 24 kHz.
+export function speech(pcm: Buffer = Buffer.alloc(480)) {
+  const wav = Buffer.alloc(44 + pcm.length);
+  pcm.copy(wav, 44);
+  wav.write("RIFF");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(24000, 24);
+  wav.writeUInt32LE(48000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  return new Response(wav, { headers: { "content-type": "audio/wav" } });
 }
 
 export async function running(pid: number) {

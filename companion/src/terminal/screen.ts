@@ -651,7 +651,7 @@ export class TerminalScreen {
       this.gridDirty = true;
       this.engine = newEngine(cols, rows, held => {
         this.modesDirty = true;
-        // Match Ovis's synchronized-output limit even if no more bytes arrive.
+        // Release synchronized output even if the application never ends it.
         clearTimeout(this.hold);
         if (held) this.hold = setTimeout(() => {
           this.engine?.releaseHold();

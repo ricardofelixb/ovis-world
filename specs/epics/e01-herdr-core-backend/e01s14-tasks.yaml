@@ -8,7 +8,7 @@ tasks:
     description: "Remove the source pin, checkout and CI hooks and retain clean installs"
     verify: "bun install --cwd companion --frozen-lockfile && bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Update packaging, VERSION and licence notices across all three targets"
     verify: "bash -n tools/package-common.sh && bash -n tools/package-linux.sh && bash -n tools/package-macos.sh && bash -n tools/package-windows.sh && bash -n packaging/linux/install.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Exercise a clean install, rollback, notices and headless launch of the pending release snapshot"
     verify: "bash tools/tests/package-linux.sh --snapshot"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Align setup, privacy and release docs and guard against retired build and runtime dependencies"
     verify: "bash tools/tests/hc-only.sh && git diff --check"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]

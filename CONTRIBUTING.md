@@ -9,13 +9,12 @@ You need Linux x86_64, Git LFS, Bun 1.4.5, curl and unzip. Blender 5.3.0 is only
 ```sh
 git lfs install && git lfs pull
 tools/fetch-godot.sh
-tools/fetch-ovis.sh
 bun install --cwd companion --frozen-lockfile
 tools/godot.sh --headless --path game --import
 tools/doctor.sh
 ```
 
-`tools/fetch-godot.sh` downloads and verifies Godot 4.8-stable into `tools/bin/`. `tools/fetch-ovis.sh` fetches the upstream Ovis SDK pinned in `tools/pins/ovis.lock`. Set `OVIS_SRC=/path/to/ovis` to use a local checkout instead.
+`tools/fetch-godot.sh` downloads and verifies Godot 4.8-stable into `tools/bin/`.
 
 Play from source with `tools/godot.sh --path game`, or open the editor with `tools/godot.sh --editor --path game`.
 
@@ -27,7 +26,7 @@ tools/portability-check.sh
 tools/integration.sh acceptance
 ```
 
-`tools/check.sh` also takes `game` or `companion` to check one side. `tools/integration.sh acceptance` runs the real game against a fake Ovis host, so it never touches your own agents.
+`tools/check.sh` also takes `game` or `companion` to check one side. `tools/integration.sh acceptance` runs the real game against a fake herdr-core, so it never touches your own agents. With released herdr-core 0.1.23 on `PATH`, `tools/hc-live.sh all` exercises the real core in a disposable session.
 
 Game tests are `test_*.gd` files that extend `res://tests/case.gd` and assert with `check(condition, message)`. Run one directory with `tools/godot-test.sh game/tests/selftest`.
 

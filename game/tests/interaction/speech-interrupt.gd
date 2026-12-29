@@ -736,7 +736,7 @@ func _preview_settings(session: SessionState) -> void:
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	machine.freshness = "stale"
 	session.mirror.changed.emit()
-	assert(card._previews.george.is_visible_in_tree() and card._preview.voice == "george", "a preview outlives the Ovis host")
+	assert(card._previews.george.is_visible_in_tree() and card._preview.voice == "george", "a preview outlives the core connection")
 	peer.state = Peer.State.RECONNECTING
 	assert(card._voices_fold.is_visible_in_tree() and not card._voice_library.is_visible_in_tree() and card._preview.voice.is_empty(), "a preview needs the companion")
 	peer.state = Peer.State.READY

@@ -4,10 +4,8 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} == speech ]]; then
     exec bun companion/test/voice/latency.ts
 fi
-if [[ ${1:-} == reply ]]; then
-    exec bun companion/test/voice/reply-latency.ts
-fi
-if [[ ${1:-} == dictation ]]; then
-    exec bun companion/test/voice/dictation-latency.ts
+if [[ $# != 0 ]]; then
+    echo 'Usage: tools/latency-trace.sh [speech]' >&2
+    exit 2
 fi
 exec bun companion/test/terminal/present.ts trace

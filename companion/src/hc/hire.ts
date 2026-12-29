@@ -1,8 +1,8 @@
 import type { DismissBackend } from "../ipc/dismiss";
-import { emptyDirs, hireId, validPath, type HireBackend, type HireMachine } from "../ipc/hire";
+import { emptyDirs, hireId, validPath, type HireBackend, type HireMachine, type HireResult } from "../ipc/hire";
 import { sanitizeText, type WorldModel } from "../model";
 import { agentKind, agents } from "./agents";
-import { isLiveTerminal, type HcRoster, type Terminal } from "./roster";
+import { isLiveTerminal, isResting, type HcRoster, type Terminal } from "./roster";
 import { roomOf } from "./rooms";
 import type { HcTerminals } from "./terminal";
 
@@ -134,7 +134,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
         executable = path;
       } catch { return { status: "unavailable" }; }
 
-      const unknown = { status: "unknown", ...(first_message && { message_state: "unknown" }) };
+      const unknown: HireResult = { status: "unknown", ...(first_message && { message_state: "unknown" }) };
       let terminal: Terminal;
       try {
         terminal = await scope.client.call<Terminal>("terminal.run", {
@@ -147,7 +147,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       if (!terminal?.address?.startsWith(prefix) || !pane_id || !/^t[0-9a-z]+$/.test(pane_id) || terminal.reason === "spawn_pending") return unknown;
       if (!isLiveTerminal(terminal)) return { status: "failed" };
       const workspace_id = space ?? roomOf({ address: terminal.address, cwd }).id;
-      const result = { status: "started", machine_id, workspace_id, pane_id, kind };
+      const result = { status: "started", machine_id, workspace_id, pane_id, kind } as const;
       if (!first_message?.trim()) return result;
       const target = { terminal: terminal.address };
       let ready: string;
@@ -178,7 +178,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       try {
         const current = await scope.client.call<Terminal>("terminal.get", params, signal);
         if (!matches(current) || !isLiveTerminal(current) || current.parent !== selected.parent ||
-          agentKind(current) !== agent.agentKind || signal.aborted ||
+          (agent.resting ? !isResting(current) : agentKind(current) !== agent.agentKind) || signal.aborted ||
           !connected(scope, agent.machineId) || !matches(scope.roster.terminalFor(agent)) || !stillCurrent()) return "unavailable";
       } catch { return "unavailable"; }
       try {

@@ -40,7 +40,7 @@ func _init() -> void:
 func _terminal_frame(frame: Dictionary) -> void:
 	if focused_agent_key.is_empty() or frame.get("agent_key") != focused_agent_key:
 		return
-	if frame.type == "desk.terminal.status" and frame.has("next_agent_key"):
+	if frame.type == "desk.terminal.status" and frame.get("message") == "Terminal changed":
 		# A replacement (even under the same key) needs a new selection.
 		depart()
 		return

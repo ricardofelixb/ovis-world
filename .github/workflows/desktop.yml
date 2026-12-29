@@ -5,8 +5,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tools/pins/ovis.lock'
-      - 'tools/fetch-ovis.sh'
+      - 'companion/**'
+      - 'tools/tests/hc-only.sh'
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
@@ -94,22 +94,9 @@ jobs:
           unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
 
-      - name: Cache pinned upstream Ovis
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: companion/vendor/ovis
-          key: ovis-v1-${{ hashFiles('tools/pins/ovis.lock', 'tools/fetch-ovis.sh') }}
-
-      - name: Fetch and verify pinned upstream Ovis
+      - name: Check hc-only boundary
         shell: bash
-        env:
-          GIT_TERMINAL_PROMPT: "0"
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: "credential.helper"
-          GIT_CONFIG_VALUE_0: ""
-        run: |
-          tools/fetch-ovis.sh --verify || tools/fetch-ovis.sh
-          bash tools/tests/ovis-pin.sh
+        run: bash tools/tests/hc-only.sh
 
       - name: Install companion dependencies
         shell: bash

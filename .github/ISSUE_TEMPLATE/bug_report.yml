@@ -37,10 +37,11 @@ body:
     validations:
       required: true
   - type: input
-    id: ovis
+    id: herdr-core
     attributes:
-      label: Ovis host version and agent harness
-      placeholder: Ovis 1.0.0, Claude Code
+      label: herdr-core version and agent harness
+      description: Run `hc --version` on the machine running the core.
+      placeholder: herdr-core 0.1.23, Claude Code
   - type: textarea
     id: logs
     attributes:

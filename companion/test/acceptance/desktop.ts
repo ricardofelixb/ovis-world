@@ -1,35 +1,28 @@
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
-import { configDirectory } from "../../src/platform/config";
 import { testProfile } from "../profile";
 
 export const root = resolve(import.meta.dir, "../../..");
 
 // The game owns the actual companion. Keep both processes' outputs private until
 // the caller has audited them, and never echo live game output on errors.
-export async function desktop(mode: string, url: string | null, timeout: number,
+export async function desktop(mode: string, socket: string | null, timeout: number,
   line: (text: string, pid: number, child: number, dir: string) => void,
-  args: string[] = [], env: Record<string, string> = {}, audit?: (dir: string) => Promise<void>) {
+  args: string[] = [], env: Record<string, string> = {}, audit?: (dir: string) => Promise<void>,
+  setup?: (dir: string) => Promise<unknown>) {
   const dir = await mkdtemp(`${tmpdir()}/world-qa-`);
   try {
-    if (url) await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url, transcribe_via: "vps" }));
-    if (mode === "scratch") {
-      await mkdir(`${dir}/ovis-world`);
-      const data = process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`;
-      await symlink(`${data}/ovis-world/local-stt`, `${dir}/ovis-world/local-stt`);
-    }
-    const childEnv = { ...process.env, ...env };
+    await setup?.(dir);
     const rendered = ["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS;
     const godot = rendered ? `${root}/tools/render-godot.sh` : `${root}/tools/godot.sh`;
     const display = rendered ? ["--resolution", "2x2", "--disable-vsync"] : ["--headless"];
     const script = ["observe", "soak"].includes(mode) ? "desktop" : ["bench", "scratch"].includes(mode) ? mode : "scenario";
     const proc = Bun.spawn([godot, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
       "--script", `res://tests/acceptance/${script}.gd`, "--", mode, ...args], {
-      env: { ...childEnv, TMPDIR: dir, XDG_CACHE_HOME: dir, ...testProfile(dir),
-        // Observing a real Ovis needs the player's own config.
-        ...(!url && { XDG_CONFIG_HOME: configDirectory(process.env) }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, TMPDIR: dir, XDG_CACHE_HOME: dir, ...testProfile(dir),
+        ...(socket !== null && { HC_SOCKET: socket }), ...env, STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), timeout);
     const errors = Bun.write(`${dir}/stderr`, new Response(proc.stderr));
@@ -38,7 +31,7 @@ export async function desktop(mode: string, url: string | null, timeout: number,
     try {
       let pending = "";
       for await (const chunk of proc.stdout) {
-        if (url) log.write(chunk);
+        if (socket) log.write(chunk);
         pending += new TextDecoder().decode(chunk);
         const lines = pending.split("\n");
         pending = lines.pop()!;
@@ -62,7 +55,7 @@ export async function desktop(mode: string, url: string | null, timeout: number,
       await log.end();
       await errors;
       const stderr = await Bun.file(`${dir}/stderr`).text();
-      if (url && stderr && !audit) console.error(stderr);
+      if (socket && stderr && !audit) console.error(stderr);
       if (child) {
         for (let i = 0; i < 50 && await Bun.file(`/proc/${child}/status`).exists(); i++) await Bun.sleep(100);
         assert(!await Bun.file(`/proc/${child}/status`).exists(), "companion leaked");
@@ -71,6 +64,7 @@ export async function desktop(mode: string, url: string | null, timeout: number,
       assert(!/ObjectDB .*leaked at exit/.test(stderr), "desktop leaked Godot objects");
       assert(!/ERROR:/.test(stderr), "desktop error");
     }
+    if (!complete && socket && !audit) console.error(await Bun.file(`${dir}/stdout`).text());
     assert(complete && child > 0 && proc.exitCode === 0, "desktop failed to finish");
   } finally {
     await rm(dir, { recursive: true, force: true });

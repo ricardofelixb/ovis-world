@@ -10,12 +10,12 @@ function dial(port: number, token: string, major = 1) {
   return { ws, messages, closed };
 }
 
-test("only the first authenticated v1 peer can open the host, resync and shut down", async () => {
+test("only the first authenticated v1 peer can open a session, resync and shut down", async () => {
   let opens = 0, closes = 0;
   const server = startIpc((send, signal) => {
     opens++;
     signal.onabort = () => closes++;
-    return () => send({ type: "world.snapshot", rev: 0, agents: {}, machines: {} });
+    return { snapshot: () => send({ type: "world.snapshot", rev: 0, agents: {}, machines: {} }) };
   });
   expect(server.hostname).toBe("127.0.0.1");
   expect(server.token).toMatch(/^[0-9a-f]{64}$/);
@@ -39,7 +39,7 @@ test("only the first authenticated v1 peer can open the host, resync and shut do
 
 test("only focused, complete native commands reach the input path; binary clips stay capped at 300s", async () => {
   const actions: unknown[] = [];
-  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const server = startIpc(() => ({ snapshot() {}, action: msg => actions.push(msg) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, agent_key: "a", type, ...data }));
@@ -105,9 +105,9 @@ test("focused image clips accept up to 16 MiB of PNG, alongside WAV, and reject 
   const limit = 16 * 1024 * 1024;
   for (const size of [limit, limit + 1]) {
     const actions: unknown[] = [];
-    const server = startIpc(() => () => {}, undefined, undefined, msg => {
+    const server = startIpc(() => ({ snapshot() {}, action(msg) {
       actions.push(msg.type === "image.paste" ? [msg.type, msg.id, msg.png.length, msg.png[0]] : msg.type);
-    });
+    } }));
     const { ws, messages, closed } = dial(server.port, server.token);
     while (!messages.length) await Bun.sleep(2);
     const begin = { v: 1, type: "image.begin", agent_key: "a", input_id: "grant", clip_id: 42 };
@@ -133,9 +133,9 @@ test("focused image clips accept up to 16 MiB of PNG, alongside WAV, and reject 
   }
 });
 
-test("major mismatch reports incompatible without opening Ovis", async () => {
+test("major mismatch reports incompatible without opening a session", async () => {
   let opened = false;
-  const server = startIpc(() => { opened = true; return () => {}; });
+  const server = startIpc(() => { opened = true; return { snapshot() {} }; });
   const game = dial(server.port, server.token, 2);
   await game.closed;
   expect(game.messages).toEqual(["incompatible"]);
@@ -144,7 +144,7 @@ test("major mismatch reports incompatible without opening Ovis", async () => {
 
 test("seen.share accepts unfocused keys and enforces focus match while seated", async () => {
   const shared: [string, unknown][] = [];
-  const server = startIpc(() => () => {}, undefined, (key, finish) => shared.push([key, finish]));
+  const server = startIpc(() => ({ snapshot() {}, seen: (key, finish) => shared.push([key, finish]) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const finish = { pc: "sky", pane: "p", epoch: "e", id: 1 };
@@ -163,9 +163,7 @@ test("seen.share accepts unfocused keys and enforces focus match while seated", 
 test("PR watches and bare voices requests reach their own handlers", async () => {
   const watches: unknown[] = [];
   const asked: unknown[] = [];
-  const none = undefined;
-  const server = startIpc(() => () => {}, none, none, none, none, none, none,
-    msg => watches.push(msg), msg => asked.push(msg.type));
+  const server = startIpc(() => ({ snapshot() {}, pulls: msg => watches.push(msg), voices: msg => asked.push(msg.type) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
@@ -180,8 +178,7 @@ test("PR watches and bare voices requests reach their own handlers", async () =>
 
 test("only the focused terminal's agent can open a file", async () => {
   const requests: unknown[] = [];
-  const none = undefined;
-  const server = startIpc(() => () => {}, none, none, none, none, none, none, none, none, msg => requests.push(msg));
+  const server = startIpc(() => ({ snapshot() {}, files: msg => requests.push(msg) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
@@ -202,7 +199,7 @@ test("only the focused terminal's agent can open a file", async () => {
 
 test("broadcast.begin only accepts unfocused valid unique targets up to 12", async () => {
   const actions: unknown[] = [];
-  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const server = startIpc(() => ({ snapshot() {}, action: msg => actions.push(msg) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const stamp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -226,7 +223,7 @@ test("broadcast.begin only accepts unfocused valid unique targets up to 12", asy
 
 test("broadcast.drop only accepts unfocused valid clip and agent_key", async () => {
   const actions: unknown[] = [];
-  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const server = startIpc(() => ({ snapshot() {}, action: msg => actions.push(msg) }));
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (data: Record<string, unknown>) => ws.send(JSON.stringify({ v: 1, type: "broadcast.drop", clip_id: 1, agent_key: "a", ...data }));

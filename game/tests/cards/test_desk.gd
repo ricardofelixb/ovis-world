@@ -922,12 +922,11 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	check(desk.handle(click), "margin click is handled")
 	check(stand_calls[0] == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
 
-	# Clicking inside panel when _owner is empty calls begin() and queues resize cleanly.
+	# Clicking inside panel when _owner is empty calls begin() at the panel size.
 	click.position = panel.target_rect().get_center()
 	check(desk.handle(click), "inside panel click is handled")
-	check(stand_calls[0] == 1 and peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
-		and str(peer.frames[1].type) == "terminal.resize",
-		"clicking inside seated_panel resumes input and sends immediate resize")
+	check(stand_calls[0] == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
+		"clicking inside seated_panel resumes input")
 	_ready_input()
 
 	# Fold preserves animation across paired session.depart(), then finishes and frees snapshot.
@@ -1142,23 +1141,21 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	session.comfort.change("terminal_font_size", 16)
 	peer.frames.clear()
 
-	# Opening seated panel and beginning sends terminal.resize immediately behind terminal.begin
-	# so companion queues pendingResize before grant() completes.
+	# Begin requests the initial grid without sending a second frame.
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
 	var expected_16 := panel.desired_grid(16)
-	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
-		and str(peer.frames[1].type) == "terminal.resize",
-		"begin sends terminal.resize immediately behind terminal.begin: %s" % [peer.frames])
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
+		"begin sends one frame: %s" % [peer.frames])
 	for frame: Dictionary in peer.frames:
 		check(str(frame.agent_key) == "a" and str(frame.get("cols")) == str(expected_16.x)
 			and str(frame.get("rows")) == str(expected_16.y),
-			"begin and immediate resize match 16px target grid: %s" % frame)
+			"begin matches 16px target grid: %s" % frame)
 
 	# Becoming ready deduplicates unchanged resize without sending a duplicate frame.
 	_ready_input("resize-lease")
-	check(peer.frames.size() == 2, "ready deduplicates already-sent terminal.resize")
+	check(peer.frames.size() == 1, "ready deduplicates the initial size")
 
 	# Changing terminal_font_size while seated & ready sends updated terminal.resize immediately.
 	peer.frames.clear()
@@ -1189,7 +1186,7 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	desk._resize_timer.timeout.emit()
 	check(peer.frames.is_empty(), "identical target grid is deduplicated")
 
-	# Standing up clears last sent size so re-sitting sends resize immediately again,
+	# Standing up clears last sent size so re-sitting sends the current size,
 	# and a panel resize during handshake before ready sends the updated target once ready arrives.
 	desk.fold_seated(true)
 	panel.close()
@@ -1197,8 +1194,7 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
-	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
-		and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize immediately")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin", "re-sit sends terminal.begin")
 	# Relayed hosts can take > 1.5 s for observe + verify before terminal.state grants resize;
 	# seated_panel must stay held across the handshake and get a fresh post-dispatch hold once ready arrives.
 	_dense_grid(200, 120, 1)
@@ -1207,8 +1203,8 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	panel.size = Vector2(1920, 1080)
 	_ready_input("resize-lease-2")
 	var expected_1080 := panel.desired_grid(24)
-	check(peer.frames.size() == 3 and str(peer.frames[2].type) == "terminal.resize"
-		and str(peer.frames[2].cols) == str(expected_1080.x) and str(peer.frames[2].rows) == str(expected_1080.y),
+	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize"
+		and str(peer.frames[1].cols) == str(expected_1080.x) and str(peer.frames[1].rows) == str(expected_1080.y),
 		"ready re-checks and sends updated size if panel changed during handshake: %s" % [peer.frames])
 	panel.advance(1.0)
 	check(panel.is_awaiting_resize(), "grant starts fresh post-dispatch hold for resize roundtrip")
@@ -1274,11 +1270,10 @@ func test_seated_resize_allows_helpers_and_blocks_observe_only_or_non_drivable()
 	peer.frames.clear()
 	desk.begin()
 	var helper_expected := panel.desired_grid(session.comfort.number("terminal_font_size"))
-	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
-		and str(peer.frames[1].type) == "terminal.resize"
-		and str(peer.frames[1].cols) == str(helper_expected.x)
-		and str(peer.frames[1].rows) == str(helper_expected.y),
-		"helper pane sends canonical terminal.begin and terminal.resize: %s" % [peer.frames])
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[0].cols) == str(helper_expected.x)
+		and str(peer.frames[0].rows) == str(helper_expected.y),
+		"helper pane sends terminal.begin with the requested grid: %s" % [peer.frames])
 	session.free()
 
 	# Non-drivable machine: never sends terminal.resize.

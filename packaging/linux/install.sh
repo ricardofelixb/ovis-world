@@ -38,7 +38,8 @@ stage=$(mktemp -d "$root/releases/.install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/app"
 install -m755 install.sh ovis-world ovis-world.x86_64 ovis-world-companion "$stage/app/"
-install -m644 VERSION ovis-world.pck ovis-world.svg "$stage/app/"
+test -s THIRD_PARTY_NOTICES.txt || fail 'Missing third-party notices'
+install -m644 THIRD_PARTY_NOTICES.txt VERSION ovis-world.pck ovis-world.svg "$stage/app/"
 # Desktop Exec is not a shell command. Escape quoted arguments, then key-file backslashes.
 exe=${bin//\\/\\\\}
 exe=${exe//\"/\\\"}

@@ -4,7 +4,7 @@ extends SceneTree
 const SessionState = preload("res://core/session.gd")
 const Loader = preload("res://core/world_loader.gd")
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
-const AGENT := "conv:local:orbit"
+const AGENT := "conv:local:p1"
 var session: SessionState
 var pending := 0
 var trace := false

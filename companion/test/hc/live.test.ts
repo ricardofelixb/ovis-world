@@ -55,7 +55,7 @@ test.skipIf(!root)("connect: the live subscription matches terminal.list and sea
     expect(dimensions(subscribed.terminals.filter(t => t.state === "live"))).toEqual(dimensions(listed.terminals));
     expect(listed.terminals.map(t => t.address)).toEqual(fixtures);
     let world = emptyWorld();
-    new HcRoster("local", hc.core.name, event => { world = reduce(world, event, { readOnly: true }).model; }).start(subscribed, machines);
+    new HcRoster("local", hc.core.name, event => { world = reduce(world, event).model; }).start(subscribed, machines);
     expect(Object.keys(world.agents)).toEqual([`conv:local:${fixtures[0]}`]);
   } finally {
     try { await Promise.all(fixtures.map(terminal => hc.call("terminal.kill", { terminal }, signal))); }
@@ -89,7 +89,7 @@ test.skipIf(!root)("rooms: reads a live Herdr document and parent chain without 
     const before = await hc.call<{ version: number; value: unknown }>("doc.get", { name }, signal);
     expect(before.version).toBeGreaterThan(0);
     let state: string | undefined, world = emptyWorld();
-    observed = discoverHc(() => target, owner.signal, event => { world = reduce(world, event, { readOnly: true }).model; },
+    observed = discoverHc(() => target, owner.signal, event => { world = reduce(world, event).model; },
       next => { state = next; });
     await until(() => state === "connected");
     const row = ({ address }: Terminal) => world.agents[`conv:local:${address}`];
@@ -129,11 +129,11 @@ async function liveDesk(run: (desk: {
     terminal = address;
     const key = `conv:local:${address}`;
     let world = emptyWorld();
-    const card = hcCard(() => scope, { via: "off" }, focus, frame => frames.push(frame), owner.signal,
-      () => world, () => {}, () => {}, stubEngine());
+    const card = hcCard(() => scope, "off", focus, frame => frames.push(frame), owner.signal,
+      () => world, () => {}, stubEngine());
     card.focus(key);
     watching = discoverHc(() => target, owner.signal, event => {
-      world = reduce(world, event, { readOnly: true }).model;
+      world = reduce(world, event).model;
       focus(world, key);
       card.sync();
     }, () => {}, connection => { scope = connection; });
@@ -182,7 +182,7 @@ test.skipIf(!root)("files: streams exact text and binary bytes from released hc"
     const lead = await hc.call<Terminal>("terminal.run", { argv: [pi, "15"], cwd, no_parent: true }, signal);
     const agent_key = `conv:local:${lead.address}`;
     watching = discoverHc(() => target, owner.signal, event => {
-      world = reduce(world, event, { readOnly: true }).model;
+      world = reduce(world, event).model;
       focus(world, agent_key);
     }, () => {}, next => { scope = next; });
     await until(() => focus.focusedAgent(agent_key));
@@ -299,7 +299,7 @@ async function withDiscovery(target: Parameters<typeof discoverHc>[0], run: (sco
   let world = emptyWorld();
   let scope: HcTerminals | undefined;
   const watching = discoverHc(target, owner.signal, event => {
-    world = reduce(world, event, { readOnly: true }).model;
+    world = reduce(world, event).model;
   }, () => {}, value => { scope = value; });
   try { await until(() => scope, 3000); await run(scope!, () => world); }
   finally { owner.abort(); await watching; }
@@ -320,8 +320,8 @@ test.skipIf(!root)("talk: send one recording to a live agent and see its turn ad
       const agent = world().agents[agent_key]!;
       const turn = scope.roster.terminalFor(agent)?.turn ?? 0;
       const frames: Parameters<Send>[0][] = [];
-      const card = hcCard(() => scope, { via: "offline" }, focusedTerminal(hcDesk(() => scope), () => {}, () => false),
-        frame => frames.push(frame), owner.signal, world, () => {}, () => {}, stubEngine(), undefined,
+      const card = hcCard(() => scope, "offline", focusedTerminal(hcDesk(() => scope), () => {}, () => false),
+        frame => frames.push(frame), owner.signal, world, () => {}, stubEngine(),
         { availableLocal: () => true, transcribeLocal: async () => "Check the clock" });
       await until(() => card.enabled);
       const begin = { type: "talk.begin", agent_key, stamp: agent.previewStamp!, clip_id: 1 } as const;

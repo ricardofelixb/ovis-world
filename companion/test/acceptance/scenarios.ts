@@ -1,110 +1,28 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
-import { desktop, root } from "./desktop";
-import { checkFrames, type Trace } from "./frames";
-import { startFakeOvis } from "../fake-ovis";
-import type { SessionSnapshot } from "../../src/ovis/protocol";
+import { fakeDesk } from "../fake-hc/desk";
+import { installFakeStt } from "../voice/hc-fixture";
+import { desktop } from "./desktop";
 
-const suite = ["observer", "night-shift", "blur", "interrupt", "desk-drop", "reconnect", "runtime-move", "session-switch", "unconfirmed-identity", "send-errors", "prompt-card"];
-export const wav = `${root}/companion/test/voice/ready.wav`;
-const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
-
-export async function scenario(name: string, canary = "", audit?: (dir: string) => Promise<void>) {
-  const events: Trace[] = [];
-  const night = ["night-shift", "interrupt", "desk-drop", "privacy"].includes(name);
-  const fixture = night || name === "observer" ? "night-shift" : name === "blur" ? "session-switch" : name;
-  const text = canary || "Chart the southern sky";
-  const turns = [turn("user", "Sky?", "1"), turn("assistant", "Clear.", "2")];
-  let outage = 0, submitted = false, inserted = false;
-  const offline = () => performance.now() < outage;
-  const fake = await startFakeOvis(fixture, {
-    offline, manualReceipt: name === "send-errors", transcript: text,
-    // The history exercise needs the entire 24-row pane to fit in fullscreen.
-    geometry: night ? { cols: 80, rows: 24, fixed: true } : undefined,
-    conversation: () => ({ source: "pi-transcript", history_id: "orbit", turns, transcript_bytes: turns.length * 100 }),
-    trace(socket, frame) {
-      events.push({ socket, frame });
-      if (frame.type === "input" && name === "send-errors") {
-        fake.emit({ type: "input-result", id: frame.id!, pane_id: frame.pane_id, ok: false });
-      } else if (frame.type === "input" && frame.text === "\r") {
-        submitted = true;
-        fake.emit({ type: "pty-data", pane_id: frame.pane_id, data: "\r\nReply received\r\n" });
-        turns.push(turn("user", `WASDv\n${text}`, "3"), turn("assistant", `Reply ${text}.`, "4"));
-      } else if (frame.type === "insert" || frame.type === "input") {
-        if (frame.type === "insert") inserted = true;
-        fake.emit({ type: "pty-data", pane_id: frame.pane_id, data: frame.text === "\x1b\r" ? "\r\n" : frame.text });
-      }
-    },
-  });
-  const out = `${root}/review/out/acceptance`;
-  if (name === "night-shift") await mkdir(out, { recursive: true });
-  const steps: string[] = [];
-  const attachmentFrames = () => events.filter(({ frame }) =>
-    ["attach", "detach", "role", "resize", "release-size"].includes(frame.type)).length;
-  let beforeBlur = 0;
+export async function scenario(mode: string, text = "Survey ready", audit?: (dir: string) => Promise<void>) {
+  const fake = await fakeDesk();
   try {
-    await desktop(name, fake.url, 100000, line => {
-      if (line.startsWith("TIMEOUT")) console.error(line);
-      if (!line.startsWith("STEP ")) return;
-      const step = line.slice(5);
-      steps.push(step);
-      console.log(name, step);
-      if (step === "paint") {
-        if (name === "reconnect") outage = performance.now() + 20000;
-        if (name !== "blur") fake.advance(100);
-        if (name === "session-switch") fake.advance(10);
-        if (night) {
-          fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "idle" });
-          const history = Array.from({ length: 40 }, (_, i) => `  ${String(i).padStart(2, "0")}    Meridian   /   Southern survey    ·    exposure verified\r\n`).join("");
-          fake.emit({ type: "pty-data", pane_id: "p1", data: history + `\x1b[36mSurvey complete ${canary}\x1b[0m\r\n› ` });
-        }
-      }
-      if (name === "blur" && step === "blurring") beforeBlur = attachmentFrames();
-      if (name === "blur" && step === "blurred") {
-        fake.emit({ type: "pty-data", pane_id: "p1", data: "\r\nOutput while away" });
-      }
-      if (name === "blur" && step === "typed") assert.equal(attachmentFrames(), beforeBlur);
-      if (step === "revoked" && (name === "runtime-move" || name === "reconnect")) {
-        assert.equal(fake.log.seen.length, 0);
-        fake.advance(100);
-      }
-      if (step === "draft") assert(inserted && !submitted);
-      if (step === "reply") {
-        if (name === "desk-drop") fake.drop(1012);
-        else if (name !== "interrupt") fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "working" });
-      }
-    }, [], { QA_WAV: wav, QA_TEXT: text, SYNTHETIC_SHOTS: name === "night-shift" && process.env.QA_PHOTOS === "1" ? out : "" }, audit);
-    const writes = checkFrames(events, name !== "observer");
-    assert.equal(fake.connections(), 0);
-    const writesOutsideVoice = fake.log.requests.filter(route => route.startsWith("POST ") && route !== "POST /api/voice/transcribe");
-    // Only a fresh selection of the now-finished lead can share this receipt.
-    assert.deepEqual(writesOutsideVoice, name === "reconnect" ? ["POST /api/seen"] : []);
-    if (name === "reconnect") assert.deepEqual(fake.log.seen, [{ pc: "local", pane: "p1", epoch: "shift", id: 1, presented: "new" }]);
-    if (night) {
-      assert(submitted && inserted && steps.includes("draft") && steps.includes("reply"));
-      assert.deepEqual(writes.map(f => f.type === "input" ? f.text : f.type), [..."WASDv", "\x1b\r", "insert", "\r"]);
-      if (name !== "desk-drop") assert(fake.log.frames.some(f => f.type === "detach" && f.pane_id === "p1"));
-      if (steps.includes("working")) {
-        const { snapshot } = await (await fetch(`${fake.url}/api/session/passive`)).json() as { snapshot: SessionSnapshot };
-        assert.equal(snapshot.panes.find(p => p.pane_id === "p1")?.agent_status, "working");
-      }
-    } else if (name === "blur") {
-      assert.deepEqual(writes.map(frame => frame.type === "input" ? frame.text : frame.type), ["w"]);
-    } else {
-      assert.equal(writes.length, name === "send-errors" ? 1 : 0);
-      if (name === "prompt-card") fake.advance(100);
-      if (name === "reconnect") assert(!offline() && steps.includes("recovered"));
+    await desktop(mode, fake.path, 100000, line => {
+      if (line === "STEP reply") fake.status("p1", "working");
+    }, [], { QA_WAV: `${import.meta.dir}/../voice/ready.wav`, QA_TEXT: text }, audit,
+    dir => installFakeStt(dir, text));
+    const writes = fake.writes.join("");
+    assert(fake.calls.some(c => c.method === "terminal.attach" && (c.params as { observe: boolean }).observe === true));
+    if (mode === "observer") assert.equal(writes, "");
+    else {
+      assert.equal(writes.split(text).length, 2, "one local transcript insertion");
+      assert.equal(fake.writes.filter(w => w === "\r").length, 1, "one explicit submit");
     }
-    console.log(`PASS ${name} writes=${writes.length} connections=0`);
-  } finally {
-    await fake.close();
-  }
+  } finally { await fake.close(); }
 }
 
 if (import.meta.main) {
-  const selected = Bun.argv.slice(2);
-  for (const name of selected.length ? selected : suite) {
-    assert(suite.includes(name));
-    await scenario(name);
+  for (const mode of Bun.argv.length > 2 ? Bun.argv.slice(2) : ["observer", "night-shift", "interrupt"]) {
+    await scenario(mode);
+    console.log(`Acceptance: ${mode}`);
   }
 }

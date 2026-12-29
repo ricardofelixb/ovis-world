@@ -562,13 +562,7 @@ func _show_pull_requests() -> void:
 		projects.append(seating.room_project(current_floor, i * Seating.ROOM + 1))
 	var owner := seating.floor_machine(current_floor)
 	var pc := "this PC" if owner == "local" else floors[current_floor - 1].machine
-	var ahead := []
-	for number in range(1, seating.floor_count + 1):
-		var other := seating.floor_machine(number)
-		var source: Dictionary = _session.mirror.machines.get(other, {})
-		if other != owner and other not in ahead and source.get("state") == "connected":
-			ahead.append(other)
-	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale, ahead)
+	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale)
 	for i in pr_boards.boards.size():
 		pr_boards.boards[i].inscribe(Board._short(floors[current_floor - 1].rooms[i], 32))
 
@@ -635,7 +629,7 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
 	var machine: Dictionary = _session.visible_machines().get(lead.get("machineId", ""), {})
 	if not seated or not _live_link() or machine.get("state") != "connected" or machine.get("freshness") != "live" \
-			or lead.get("freshness") != "live" or not lead.get("previewStamp") or lead.get("refusal") \
+			or lead.get("freshness") != "live" or not lead.get("previewStamp") \
 			or Board._helper(lead) or abilities.get("reply_final") != true:
 		_previews.erase(key)
 		_queued.erase(key)
@@ -649,7 +643,7 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
 	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
 	var turn := [finish.duplicate(), lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
-	var meta := [lead.get("previewRevision"), lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
+	var meta := [lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
 		lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
 		var rested: bool = not preview.turn.is_empty() and preview.turn[1] not in MID_TURN
@@ -672,12 +666,11 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		preview.revision_queued = false
 		_queued[key] = true
 	elif preview.meta != meta:
-		var revision_changed: bool = preview.meta.is_empty() or preview.meta[0] != meta[0]
 		preview.meta = meta
 		if lead.get("attention") != "done":
 			preview.revision_queued = false
 			_queued[key] = true
-		elif not preview.final and revision_changed and not _queued.has(key):
+		elif not preview.final and not _queued.has(key):
 			preview.revision_queued = true
 			_queued[key] = true
 
@@ -777,10 +770,6 @@ func _preview(frame: Dictionary) -> void:
 	var preview: Preview = _previews.get(key)
 	if not preview or not _live_link() or stale:
 		return
-	if frame.type == "desk.preview.changed":
-		preview.revision_queued = false
-		_queued[key] = true
-		return
 	if not preview.ask or preview.ask != frame.get("id"):
 		return
 	preview.ask = ""
@@ -811,7 +800,7 @@ func _preview(frame: Dictionary) -> void:
 func _received(frame: Dictionary) -> void:
 	if frame.type == "link.state":
 		_refresh()
-	elif frame.type in ["desk.preview", "desk.preview.changed"]:
+	elif frame.type == "desk.preview":
 		_preview(frame)
 	elif str(frame.type).begins_with("desk.terminal."):
 		_terminal_spill(frame)
@@ -830,7 +819,7 @@ func _prune_live_spill() -> void:
 
 func _terminal_spill(frame: Dictionary) -> void:
 	var key := _session.focused_agent_key
-	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.get("agent_key")) != key:
+	if key.is_empty() or key != _session.desk_agent_key or frame.get("agent_key") != key:
 		return
 	var kind := str(frame.type)
 	if kind == "desk.terminal.status":

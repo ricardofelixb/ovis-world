@@ -66,7 +66,8 @@ func _snapshot(peer: Peer, agents: Dictionary, machines := {"pc":MACHINE}) -> vo
 
 
 func _activity(peer: Peer, key: String) -> void:
-	peer.deliver({"v":1, "type":"desk.preview.changed", "agent_key":key})
+	if peer.mirror.agents.has(key):
+		_patch(peer, key, {"contextPercent": (peer.mirror.rev % 100)})
 
 
 func _notice(session: SessionState, binder: Binder) -> Notice:
@@ -146,16 +147,16 @@ func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold()
 	binder._poll_previews(10250)
 	var urgent := _reads(peer)
 	check(urgent.size() == 1 and str(urgent[0].agent_key) == key, "active finish dispatches immediately without waiting for batch window")
-	# Post-finish metadata and repaint revision ticks must not cancel the in-flight finish read or wipe the visible reply.
-	_patch(peer, key, {"previewRevision":9, "contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
+	# Post-finish metadata changes must not cancel the in-flight finish read or wipe the visible reply.
+	_patch(peer, key, {"contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
 	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late. ".repeat(3) + \
 		"The desk glass wraps long replies nicely into nine lines now."
 	check(answer.length() == 520, "exercise the full preview limit")
 	_reply(peer, urgent[0], "\u001b[32m" + answer, "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
 	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer after metadata ticks")
-	_patch(peer, key, {"previewRevision":10, "contextPercent":48, "snippet":"updated"})
-	check(card.visible and reply and reply.visible and reply.text == answer, "later metadata and revision ticks keep the visible toast reply intact")
+	_patch(peer, key, {"contextPercent":48, "snippet":"updated"})
+	check(card.visible and reply and reply.visible and reply.text == answer, "later metadata changes keep the visible toast reply intact")
 	if reply:
 		var hero := card.get_node("Conductor") as Label
 		var context := card.get_node("Context") as Label
@@ -240,17 +241,13 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	check(reply.visible, "a new finish can show a reply")
 	_activity(peer, a)
 	binder._poll_previews(31000)
-	_reply(peer, _reads(peer)[0], "", "", "b")
-	check(not reply.visible and binder.stations[0].screen.text == "Latest", "empty delivery clears only the toast")
-	_activity(peer, a)
-	binder._poll_previews(34000)
-	_reply(peer, _reads(peer)[0], "Verified", "", "b", true)
-	_patch(peer, a, {"refusal":{"code":"unconfirmed"}})
-	check(not reply.visible and card.size.y == 102, "refusal withdraws the visible answer")
+	check(_reads(peer).is_empty() and binder.stations[0].screen.text == "Latest", "metadata preserves the final reply")
+	_patch(peer, a, {"previewStamp":"new occupant"})
+	check(not reply.visible and card.size.y == 102, "replacement withdraws the visible answer")
 	room.free()
 
 
-func test_unresolved_finish_refreshes_on_later_revision_without_altering_toast() -> void:
+func test_unresolved_finish_refreshes_on_later_metadata_without_altering_toast() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
@@ -258,39 +255,39 @@ func test_unresolved_finish_refreshes_on_later_revision_without_altering_toast()
 	var room: Node = parts[3]
 	var notice := _notice(session, binder)
 	var a := "conv:pc:0"
-	_snapshot(peer, {a:_lead(0).merged({"previewRevision":1}, true)})
+	_snapshot(peer, {a:_lead(0).merged({"contextPercent":1}, true)})
 	binder._poll_previews(10000)
 	_reply(peer, _reads(peer)[0], "Working...", "", "a")
-	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "previewRevision":2})
+	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "contextPercent":2})
 	binder._poll_previews(10250)
 	var first := _reads(peer)
 	check(first.size() == 1, "finish dispatches initial read")
-	# A revision bump while the initial finish read is still in flight does not cancel it and queues a follow-up if commentary returns.
-	_patch(peer, a, {"previewRevision":3})
+	# A metadata bump while the initial finish read is still in flight does not cancel it and queues a follow-up if commentary returns.
+	_patch(peer, a, {"contextPercent":3})
 	_reply(peer, first[0], "Still running...", "git diff", "a")
 	var card := notice.get_node("Card") as Control
 	var reply := card.get_node_or_null("Reply") as Label
 	check(binder.stations[0].screen.text == "Still running...", "initial non-final commentary lands on desk")
 	binder._poll_previews(11250)
 	var second := _reads(peer)
-	check(second.size() == 1 and str(second[0].agent_key) == a, "in-flight revision queues follow-up after non-final commentary")
+	check(second.size() == 1 and str(second[0].agent_key) == a, "in-flight metadata queues follow-up after non-final commentary")
 	_reply(peer, second[0], "Still wrapping up...", "git diff", "a")
 	check(card.visible and card.size.y == 102 and not reply.visible, "fallback toast presented without reply once queue drains")
-	# Once the non-final toast is presented, a later revision queues a refresh without altering the toast.
-	_patch(peer, a, {"previewRevision":4})
+	# Once the non-final toast is presented, a later metadata change queues a refresh without altering the toast.
+	_patch(peer, a, {"contextPercent":4})
 	binder._poll_previews(12250)
 	var refresh := _reads(peer)
-	check(refresh.size() == 1 and str(refresh[0].agent_key) == a, "revision change on unresolved finish queues a refresh")
+	check(refresh.size() == 1 and str(refresh[0].agent_key) == a, "metadata change on unresolved finish queues a refresh")
 	_reply(peer, refresh[0], "Late final reply", "", "a", true)
 	check(card.visible and card.size.y == 102 and not reply.visible and binder.stations[0].screen.text == "Late final reply",
 		"late final reply updates the desk without altering the already-presented toast")
-	_patch(peer, a, {"previewRevision":5})
+	_patch(peer, a, {"contextPercent":5})
 	binder._poll_previews(13250)
-	check(_reads(peer).is_empty(), "revision changes stop re-queuing once the finish reply is final")
+	check(_reads(peer).is_empty(), "metadata changes stop re-queuing once the finish reply is final")
 	room.free()
 
 
-func test_activity_hint_during_in_flight_finish_read_is_not_dropped_by_final_reply() -> void:
+func test_metadata_during_in_flight_finish_read_preserves_final_reply() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
@@ -298,27 +295,24 @@ func test_activity_hint_during_in_flight_finish_read_is_not_dropped_by_final_rep
 	var room: Node = parts[3]
 	var notice := _notice(session, binder)
 	var a := "conv:pc:0"
-	_snapshot(peer, {a:_lead(0).merged({"previewRevision":1}, true)})
+	_snapshot(peer, {a:_lead(0).merged({"contextPercent":1}, true)})
 	binder._poll_previews(10000)
 	_reply(peer, _reads(peer)[0], "Working...", "", "a")
-	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "previewRevision":2})
+	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "contextPercent":2})
 	binder._poll_previews(10250)
 	var first := _reads(peer)
 	check(first.size() == 1, "finish dispatches initial read")
-	# Both a revision tick and a detached-watch hint arrive while the older read is still in flight.
-	_patch(peer, a, {"previewRevision":3})
+	# Roster metadata can change while the finish read is still in flight.
+	_patch(peer, a, {"contextPercent":3})
 	_activity(peer, a)
-	_patch(peer, a, {"previewRevision":4})
+	_patch(peer, a, {"contextPercent":4})
 	_reply(peer, first[0], "Older final reply", "", "a", true)
 	var card := notice.get_node("Card") as Control
 	var reply := card.get_node_or_null("Reply") as Label
 	check(card.visible and reply and reply.text == "Older final reply", "older final reply still presents on toast immediately")
 	check(binder.stations[0].screen.text == "Older final reply", "older final reply paints immediately")
 	binder._poll_previews(11250)
-	var follow_up := _reads(peer)
-	check(follow_up.size() == 1 and str(follow_up[0].agent_key) == a, "final reply preserves follow-up queued by desk.preview.changed")
-	_reply(peer, follow_up[0], "Newer appended reply", "", "a", true)
-	check(binder.stations[0].screen.text == "Newer appended reply", "follow-up updates desk with appended reply")
+	check(_reads(peer).is_empty(), "a final reply needs no metadata refresh")
 	room.free()
 
 
@@ -395,7 +389,7 @@ func test_preload_every_floor_once_without_camera_or_movement_requests() -> void
 	agents[west.key] = west
 	var expected := agents.keys()
 	agents.helper = _lead(5).merged({"key":"helper", "parentKey":"conv:pc:0", "helper":true}, true)
-	agents.refused = _lead(6).merged({"key":"refused", "refusal":{"code":"unconfirmed"}}, true)
+	agents.resting = _lead(6).merged({"key":"resting", "capabilities":{}}, true)
 	agents.unsupported = _lead(7).merged({"key":"unsupported", "capabilities":{}}, true)
 	var machines := {"pc":MACHINE, "west":MACHINE}
 	_snapshot(peer, agents, machines)
@@ -429,7 +423,7 @@ func test_preload_every_floor_once_without_camera_or_movement_requests() -> void
 	binder.travel(2)
 	var west_screen := binder.stations[binder.seating.location(str(west.key)).y - 1].screen
 	check(west_screen.text == "Reply conv:west:9" and west_screen.command == "", "an unseen floor already has the reply but no expired command")
-	_snapshot(peer, agents, machines)
+	_snapshot(peer, peer.mirror.agents.duplicate(true), machines)
 	binder._poll_previews(3_610_000)
 	binder.travel(1)
 	var glass := binder.desk_for_agent("conv:pc:0").get_node("monitor_surface") as Node3D
@@ -490,14 +484,14 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 	var peer: Peer = parts[1]
 	var binder: Binder = parts[2]
 	var room: Node = parts[3]
-	var key := "term:pc:pane0"
-	var lead := _lead(0).merged({"key":key, "keyKind":"term", "target":null, "attention":"done",
-		"previewRevision":7, "finish":{"epoch":"one", "id":1}}, true)
+	var key := "conv:pc:0"
+	var lead := _lead(0).merged({"target":null, "attention":"done",
+		"finish":{"epoch":"one", "id":1}}, true)
 	var machines := {"pc":MACHINE.merged({"drive":false}, true)}
 	_snapshot(peer, {key:lead}, machines)
 	var screen := binder.stations[0].screen
 	var tick := 10000
-	for field: String in ["attention", "finish", "pendingPrompt", "changedAt", "previewStamp", "terminal", "refusal", "offline", "away", "reconnect", "removed"]:
+	for field: String in ["attention", "finish", "pendingPrompt", "changedAt", "previewStamp", "terminal", "offline", "away", "reconnect", "removed"]:
 		binder._poll_previews(tick)
 		var reads := _reads(peer)
 		check(reads.size() == 1 and str(reads[0].agent_key) == key, field + ": the unbound lead is readable without drive")
@@ -515,7 +509,6 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 			"changedAt": lead.changedAt += 1
 			"previewStamp": lead.previewStamp = "replacement"
 			"terminal": lead.terminalId = "reused"
-			"refusal": lead.refusal = {"code":"unconfirmed"}
 			"offline": machines.pc = MACHINE.merged({"state":"disconnected"}, true)
 			"away": lead.freshness = "away"
 			"reconnect": peer.deliver({"v":1, "type":"link.state", "state":"reconnecting"})
@@ -523,11 +516,10 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 		_reply(peer, pending, "Late reply", "git diff")
 		var keep := field in ["attention", "finish", "pendingPrompt", "changedAt"]
 		check((screen.text == "The fix is ready.") == keep and screen.text != "Late reply" and screen.command == "", field + ": discard pending reads and stale actions")
-		if field in ["refusal", "offline", "away", "reconnect", "removed"]:
+		if field in ["offline", "away", "reconnect", "removed"]:
 			_activity(peer, key)
 			binder._poll_previews(tick + 6000)
 			check(peer.frames.is_empty(), field + ": an invalid lead cannot be queued")
-			lead.erase("refusal")
 			lead.freshness = "live"
 			machines.pc = MACHINE
 			peer.deliver({"v":1, "type":"link.state", "state":"connected"})

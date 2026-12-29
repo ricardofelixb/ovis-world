@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type AgentRecord, type MachineRoster, type OvisEvent, type RosterRow } from "../model";
+import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type AgentRecord, type MachineRoster, type WorldEvent, type RosterRow } from "../model";
 import { isAbsolutePath } from "../terminal/paths";
 import { statusText } from "./screen-text";
 import { agentKind, agentLabel } from "./agents";
 import { roomOf, type RoomDocument } from "./rooms";
 
-export type Publish = (event: OvisEvent) => void;
+export type Publish = (event: WorldEvent) => void;
 type Status = { app?: string | null; state: string; msg?: string | null; title?: string | null };
 export type Terminal = {
   address: string;
@@ -45,10 +45,10 @@ const binding = (pane: string, terminal: Terminal) => `${pane}:${terminal.create
 const now = () => Math.floor(performance.now());
 const lost = (terminal: Terminal) => terminal.state === "live" && terminal.pid == null && !!terminal.reason;
 export const isLiveTerminal = (terminal: Terminal) => terminal.state === "live" && !lost(terminal);
-const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
+export const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
   || !!terminal.foreground?.argv.some(arg => arg.split(/[\\/]/).at(-1) === "alma-rest.sh");
 
-function row(machineId: string, paneId: string, terminal: TrackedTerminal, doc: RoomDocument | undefined,
+function row(paneId: string, terminal: TrackedTerminal, doc: RoomDocument | undefined,
   kind: string, resting: boolean): RosterRow {
   const { status, labels } = terminal;
   const room = roomOf({ address: paneId, cwd: terminal.cwd, labels }, doc);
@@ -61,14 +61,13 @@ function row(machineId: string, paneId: string, terminal: TrackedTerminal, doc: 
   const context = labels?.["agent.context"]?.trim();
   const seen = labels?.["herdr.seen"];
   return {
-    paneId, terminalId, conversationId: paneId, workspaceId: room.id, workspaceLabel: room.name, tabId: paneId,
+    paneId, terminalId, workspaceId: room.id, workspaceLabel: room.name,
     previewStamp: createHash("sha256").update(JSON.stringify([terminalId, kind])).digest("hex"),
     agent: kind, label: agentLabel(kind), status: shown,
     ...(resting && { resting: true }), snippet, modelLabel: labels?.["agent.model"],
     contextPercent: context ? sanitizeContextPercent(Number(context)) : undefined,
     effort: labels?.["agent.effort"], quota: labels?.["agent.quota"],
     ...(!settling && seen !== undefined && { labels: { "herdr.seen": seen } }),
-    target: { machineId, paneId, binding: terminalId }, targetRefusal: null, session: null,
     turn: terminal.turn, finish_id: terminal.turn, finish_epoch: String(terminal.created_ms),
     changed_at: terminal.status_ms ?? undefined,
   };
@@ -245,7 +244,7 @@ export class HcRoster {
     const links = id === undefined ? this.links.values() : [this.links.get(id)!];
     for (const link of links) {
       const connected = link.state === "connected";
-      rosters.set(link.id, { ...link, drive: connected, observeAck: connected, rows: [] });
+      rosters.set(link.id, { ...link, drive: connected, rows: [] });
     }
     for (const [address, terminal] of this.terminals) {
       const { machineId, paneId } = this.location(address);
@@ -257,7 +256,7 @@ export class HcRoster {
       if (!kind) continue;
       if (!resting) this.harnesses.set(address, { created: terminal.created_ms, kind });
       const doc = this.documents.get(machineId === this.direct.id ? undefined : machine.name);
-      machine.rows.push(row(machineId, paneId, terminal, doc, kind, resting));
+      machine.rows.push(row(paneId, terminal, doc, kind, resting));
     }
     for (const machine of rosters.values()) {
       this.linkParents(machine);

@@ -164,7 +164,7 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	check(str(view.cursor.x) == "5", "ignore older grid")
 	var selections: Array[String] = []
 	session.focus_changed.connect(func(key: String) -> void: selections.append(key), CONNECT_ONE_SHOT)
-	session.link.receive({"v": 1, "type": "desk.terminal.status", "agent_key": "agent", "next_agent_key": "other", "message": "Session changed"})
+	session.link.receive({"v": 1, "type": "desk.terminal.status", "agent_key": "agent", "message": "Terminal changed"})
 	check(session.focused_agent_key.is_empty() and view.grid_size == Vector2i.ZERO, "clear on switch")
 	check(selections == [""], "host rebind only revokes, never selects or shares seen")
 	grid.agent_key = "other"

@@ -40,7 +40,6 @@ case ${1:-all} in
         tools/perf-compare.sh review/perf/budgets.yaml "$summary"
         ;;
     terminal)
-        bun test --cwd companion test/ovis/observe.test.ts
         bun test --cwd companion test/terminal
         tools/godot-test.sh game/tests/terminal
         tools/integration.sh terminal-focus
@@ -48,7 +47,7 @@ case ${1:-all} in
         tools/latency-trace.sh
         ;;
     speech)
-        bun test --cwd companion test/voice/reply.test.ts
+        bun test --cwd companion test/hc/speech.test.ts test/voice/speech.test.ts
         tools/godot-test.sh game/tests/speaker
         tools/integration.sh speech-interrupt
         tools/integration.sh gaze-voice
@@ -57,8 +56,8 @@ case ${1:-all} in
     send)
         tools/godot-test.sh game/tests/voice
         tools/godot-test.sh game/tests/cards
-        bun test --cwd companion test/voice test/ovis/send.test.ts test/ipc/schemas.test.ts test/ipc/server.test.ts
-        tools/integration.sh send-errors unconfirmed-identity prompt-card session-switch
+        bun test --cwd companion test/voice test/hc/card.test.ts test/ipc/schemas.test.ts test/ipc/server.test.ts
+        tools/integration.sh desk-binding
         ;;
     game) check_game ;;
     companion) check_companion ;;

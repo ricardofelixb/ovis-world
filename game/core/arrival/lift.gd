@@ -7,7 +7,7 @@ const SessionState = preload("res://core/session.gd")
 const StartingFloor = preload("starting_floor.gd")
 const PrCard = preload("res://core/presentation/pr_card.gd")
 const CAB := Vector3(0, 0, 1.42)
-const RETRY := "Ovis unreachable, retrying"
+const RETRY := "herdr-core unreachable, retrying"
 
 var done := false
 var floor_number := 1
@@ -167,9 +167,11 @@ func advance(delta: float) -> void:
 	elif _ready_at < 0:
 		_ready_at = _elapsed
 	status.text = "M  E  R  I  D  I  A  N" if model else "Connecting"
-	if _link.state == Link.State.RECONNECTING or (ready and _link.host_state == "reconnecting"):
+	if _link.state == Link.State.RECONNECTING:
+		status.text = "Reconnecting to companion"
+	elif ready and _link.host_state == "reconnecting":
 		status.text = RETRY
-	elif ready and _link.host_state in ["Ovis not configured", "Ovis needs a token", "herdr-core not found"]:
+	elif ready and _link.host_state == "herdr-core not found":
 		status.text = _link.host_state
 	elif _link.state == Link.State.INCOMPATIBLE:
 		status.text = _link.status()

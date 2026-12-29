@@ -8,7 +8,7 @@ const SCREEN_LIMIT = 4;
 
 function sameDesk(a: AgentRecord, b: AgentRecord) {
   return a.key === b.key && a.machineId === b.machineId && a.paneId === b.paneId &&
-    a.terminalId === b.terminalId && a.agentKind === b.agentKind && a.target?.binding === b.target?.binding;
+    a.terminalId === b.terminalId && a.agentKind === b.agentKind;
 }
 
 type Peer = {
@@ -22,17 +22,12 @@ type Peer = {
   inputId(): string | undefined;
 };
 type TerminalLoss = (machineId: string, paneId?: string) => void;
-type DeskBackend = {
-  attach(agent: AgentRecord, screen: TerminalScreen, state: (id?: string, message?: string) => void,
-    mirror?: boolean): { peer: Peer; stop(): void };
-  sync?(connected: string[]): void;
-  dispose?(): void;
-};
-export type DeskBackendFactory = (lost: TerminalLoss, theme: ReturnType<typeof localTheme>) => DeskBackend;
+type AttachDesk = (agent: AgentRecord, screen: TerminalScreen, state: (id?: string, message?: string) => void) => { peer: Peer; stop(): void };
+export type DeskBackendFactory = (theme: ReturnType<typeof localTheme>) => AttachDesk;
 
 export function focusedTerminal(backend: DeskBackendFactory, send: Send, blocked: () => boolean, binary?: (packet: Buffer) => void) {
   const theme = localTheme();
-  const { attach, sync, dispose } = backend(lost, theme);
+  const attach = backend(theme);
   // In insertion order, including the focused desk as the newest entry.
   const desks = new Map<string, { agent: AgentRecord; screen: TerminalScreen }>();
   let seq = 0;
@@ -73,7 +68,6 @@ export function focusedTerminal(backend: DeskBackendFactory, send: Send, blocked
       stop?.();
       for (const id of desks.keys()) evict(id);
       stop = screen = peer = current = undefined;
-      dispose?.();
     },
     focusedAgent: (agent_key: string) => agent_key === key ? current : undefined,
     inputId: (agent_key: string) => agent_key === key ? peer?.inputId() : undefined,
@@ -96,14 +90,8 @@ export function focusedTerminal(backend: DeskBackendFactory, send: Send, blocked
   function update(world: WorldModel, focus = key) {
     const previous = current;
     let next = focus ? world.agents[focus] : undefined;
-    // A conversation can move to another pane, or the same terminal can
-    // select a new conversation. Never follow a reused pane ID alone.
-    if (previous && focus === key && next?.freshness === "away") {
-      next = Object.values(world.agents).find(a => a.freshness === "live" && a.machineId === previous.machineId &&
-        a.paneId === previous.paneId && a.terminalId === previous.terminalId);
-    }
-    const connected = Object.values(world.machines).filter(m => m.state === "connected" && m.freshness === "live");
-    const live = (a?: AgentRecord) => a?.freshness === "live" && !world.needsSnapshot && connected.some(m => m.id === a.machineId);
+    const live = (a?: AgentRecord) => a?.freshness === "live" && !world.needsSnapshot &&
+      world.machines[a.machineId]?.state === "connected" && world.machines[a.machineId]?.freshness === "live";
     if (!live(next)) next = undefined;
     const replacement = previous && focus === key;
     const unchanged = previous && next && sameDesk(previous, next);
@@ -119,13 +107,12 @@ export function focusedTerminal(backend: DeskBackendFactory, send: Send, blocked
       const record = world.agents[id];
       if (!record || !live(record) || !sameDesk(agent, record)) evict(id);
     }
-    sync?.(connected.map(m => m.id));
     if (unchanged) {
       if (!drive) peer?.lose();
       return;
     }
     if (!next) return;
-    if (replacement) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
+    if (replacement) send({ type: "desk.terminal.status", agent_key: next.key, message: "Terminal changed" });
     key = next.key;
     screen = desks.get(key)?.screen ?? new TerminalScreen(key, send, blocked, theme, binary, () => ++seq);
     desks.delete(key);
@@ -136,7 +123,7 @@ export function focusedTerminal(backend: DeskBackendFactory, send: Send, blocked
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.
       if (key === next.key) state(next.key, id, message);
-    }, world.machines[next.machineId]?.terminalMirror));
+    }));
   }
   return input;
 }

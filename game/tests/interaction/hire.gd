@@ -236,7 +236,7 @@ func _project() -> void:
 	assert(peer.frames.size() == 4 and not controls.hire.visible, "single-flight blocks second hire while sending")
 	assert(_shows("Waiting for confirmation of your previous hire."))
 	var receipt := {"v":1, "type":"hire.result", "id":options.id, "status":"started",
-		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "pane_id":"p", "message_state":"held"}
+		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "pane_id":"p", "message_state":"unknown"}
 	peer.receive(receipt)
 	assert(session.mirror.agents.size() == 1)
 	# The roster can fill the requested seat before the receipt arrives.
@@ -245,7 +245,7 @@ func _project() -> void:
 	receipt.id = create.id
 	peer.receive(receipt)
 	assert(loader.binder.stations[1].key == "b" and peer.frames.size() == 4 and session.focused_agent_key.is_empty())
-	assert(not controls.hire.visible and _shows("held"), "show the outcome via notice even after the desk fills")
+	assert(not controls.hire.visible and _shows("unknown"), "show the outcome via notice even after the desk fills")
 
 
 func _empty_room() -> void:
@@ -320,7 +320,7 @@ func _empty_room() -> void:
 	_catalog(str(peer.frames[-1].id))
 	assert(not controls.hire.visible and not card.visible and _shows("in time"))
 	_reroam("E · Hire agent")
-	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "disconnect", "queued", "sent"]:
+	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "disconnect", "sent"]:
 		_open_desk(4)
 		_catalog(str(peer.frames[-1].id))
 		_pick(1)
@@ -331,7 +331,7 @@ func _empty_room() -> void:
 		assert(not controls.hire.visible and not card.visible and _shows("Starting the agent…"))
 		assert(timeout.time_left > 60.0, "leave time for readiness before waiting for the receipt")
 		var result := {"v":1, "type":"hire.result", "status":"started", "id":peer.frames[-1].id,
-			"machine_id":"sky", "workspace_id":"garden", "kind":"pi", "pane_id":"new", "message_state":"queued"}
+			"machine_id":"sky", "workspace_id":"garden", "kind":"pi", "pane_id":"new", "message_state":"unknown"}
 		match outcome:
 			"failed": result.status = "failed"
 			"sent": result.message_state = "sent"
@@ -343,7 +343,7 @@ func _empty_room() -> void:
 				peer.state = Peer.State.READY
 		peer.receive(result)
 		assert(not controls.hire.visible and not card.visible)
-		assert(_shows(outcome if outcome in ["failed", "queued", "sent"] else "unknown"))
+		assert(_shows(outcome if outcome in ["failed", "sent"] else "unknown"))
 
 
 func _find_button(text: String) -> Button:
@@ -361,7 +361,7 @@ func _find_edit(placeholder: String) -> LineEdit:
 
 
 func _new_workspace_empty_desk() -> void:
-	# An empty room can still create a new workspace even when Ovis has 0 open workspaces.
+	# An empty room can still create a new workspace even when herdr-core has 0 open workspaces.
 	roster = {"a":LEAD}
 	_live()
 	_open_desk(8)

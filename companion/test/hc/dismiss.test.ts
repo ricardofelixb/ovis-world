@@ -12,7 +12,7 @@ test.each(["unchanged", "resting", "restarted", "replaced in roster", "wrong add
   const attempted = closed || ["lost", "unavailable", "not_found"].includes(scenario);
   let world = emptyWorld();
   const local = terminal("t7", 100), remote = terminal("sky/t7", 100);
-  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event, { readOnly: true }).model; });
+  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event).model; });
   const resting = { ...remote, foreground: { name: "bash", argv: ["bash", "/tmp/alma-rest.sh"] } };
   roster.start({ seq: 0, terminals: [local, scenario === "resting" ? resting : remote] }, [{ name: "sky", state: "connected" }]);
   const hc = await fakeHc({ onCall({ method, id }, peer) {

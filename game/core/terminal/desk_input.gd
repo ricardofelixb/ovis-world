@@ -128,7 +128,6 @@ func _target() -> Array:
 	var row: Dictionary = _session.mirror.agents.get(_session.focused_agent_key, {})
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
-	# A verified foreground agent can run a TUI without an SDK submit target.
 	if row.get("freshness") != "live" or _session.is_agent_hidden(row) \
 		or not machine.get("drive", false) or not row.get("terminalId") or not row.get("agentKind"):
 		return []
@@ -196,9 +195,9 @@ func begin() -> void:
 	if grid != Vector2i.ZERO:
 		request["cols"] = grid.x
 		request["rows"] = grid.y
+		_set_requested_grid(grid)
+		_last_sent_size = grid
 	_session.link.send(request)
-	# Keep the immediate resize for the Ovis path; hc starts at the requested size.
-	_request_resize(true)
 
 
 func close() -> void:
@@ -245,15 +244,18 @@ func _request_resize(immediate := false) -> void:
 	if not _can_resize():
 		return
 	# The wire resize is debounced; the overlay pitch is not.
-	var target := _active_target_grid()
-	if screen.visible:
-		screen.set_requested_grid(target)
-	elif seated_panel.is_active():
-		seated_panel.set_requested_grid(target)
+	_set_requested_grid(_active_target_grid())
 	if immediate:
 		_flush_resize()
 	else:
 		_resize_timer.start(RESIZE_DEBOUNCE)
+
+
+func _set_requested_grid(target: Vector2i) -> void:
+	if screen.visible:
+		screen.set_requested_grid(target)
+	elif seated_panel.is_active():
+		seated_panel.set_requested_grid(target)
 
 
 func _flush_resize() -> void:
@@ -333,7 +335,7 @@ func _receive(frame: Dictionary) -> void:
 	if frame.type == "desk.terminal.status":
 		# A slow observer can show a waiting message before the first grid.
 		# Authorization or refusal still arrives separately on terminal.state.
-		if not _id.is_empty() or frame.has("next_agent_key"):
+		if not _id.is_empty() or frame.get("message") == "Terminal changed":
 			close()
 			_hint(READ_ONLY)
 	elif frame.type == "terminal.state":

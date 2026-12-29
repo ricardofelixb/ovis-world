@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string; page?: number }[]; paused: boolean; ahead?: string[] }
+export interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string; page?: number }[]; paused: boolean }
 export interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string; full?: true }
 export type PullsRequest = WatchRequest | OpenRequest | { type: "prs.close"; id: string };
 

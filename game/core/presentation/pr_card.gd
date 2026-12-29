@@ -22,7 +22,6 @@ const LAMPS := {"ready":Color("2fd47c"), "blocked":Color("ff3d2e"), "waiting":Co
 const GLOWS := {"ready":1.0, "blocked":0.7, "waiting":0.8}
 const UNLIT := Color("26302f")
 const BADGES := {
-	"review_requested": ["YOUR REVIEW", Board.GOLD],
 	"ready": ["READY", Board.MINT],
 	"checks_failed": ["CHECKS FAILED", Color("ff8f85")],
 	"changes_requested": ["CHANGES", Color("ff8f85")],
@@ -131,13 +130,10 @@ static func _mesh(part: String) -> Mesh:
 			finish.emission_enabled = true
 			finish.emission = Board.GOLD
 			finish.emission_energy_multiplier = 0.5
-		"bezel", "review":
+		"bezel":
 			mesh = _disc(0.035, 0.009)
-			finish.albedo_color = Board.GOLD if part == "review" else Color("af8047")
+			finish.albedo_color = Color("af8047")
 			finish.metallic = 0.46
-			finish.emission_enabled = part == "review"
-			finish.emission = Board.GOLD
-			finish.emission_energy_multiplier = 0.75
 			finish.roughness = 0.4
 		"stamp":
 			# Less mirror than the trim, or it goes dark away from a lamp.
@@ -183,7 +179,7 @@ static func looks() -> Node3D:
 		var card := new()
 		all.add_child(card)
 		card.position.y = all.get_child_count() * SIZE.y
-		card.show_card({"number":0, "title":state, "state":state, "review_requested":state == "ready"}, false, true)
+		card.show_card({"number":0, "title":state, "state":state}, false, true)
 		card.aim(true)
 	return all
 
@@ -220,13 +216,11 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 
 
 func _show_badge(next: Dictionary, merged: bool, dim: bool) -> void:
-	var requested: bool = not merged and next.get("review_requested", false)
-	_bezel.mesh = _mesh("review" if requested and not dim else "bezel")
-	_badge.pixel_size = (0.042 if requested else 0.036) / _badge.font_size
+	_badge.pixel_size = 0.036 / _badge.font_size
 	if merged:
 		_badge.text = ""
 		return
-	var badge_key: String = "review_requested" if requested else str(next.get("reason", next.state))
+	var badge_key: String = str(next.get("reason", next.state))
 	if not BADGES.has(badge_key):
 		badge_key = str(next.state)
 	var spec: Array = BADGES.get(badge_key, [])

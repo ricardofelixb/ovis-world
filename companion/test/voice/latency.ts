@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { speech } from "../fake-ovis/voice";
+import { speech } from "../voice/fake-engine";
 import { fakeEngine, type SpeechRequest } from "./fake-engine";
 import { voiceHc } from "./hc-fixture";
 

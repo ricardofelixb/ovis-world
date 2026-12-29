@@ -7,7 +7,11 @@ export type DirectoryQuery = { machine_id: string; path?: string };
 export type WorkspaceSelection = { machine_id: string; cwd: string; kind: string; first_message?: string };
 type DirectoryError = "denied" | "unavailable" | "not_found";
 type DirectoryListing = { path: string; parent: string | null; home: string; directories: string[]; truncated: boolean; error?: DirectoryError };
-type HireResult = { status: string; machine_id?: string; workspace_id?: string; pane_id?: string; kind?: string; message_state?: string };
+export type HireResult = {
+  status: "started" | "unavailable" | "failed" | "unknown";
+  machine_id?: string; workspace_id?: string; pane_id?: string; kind?: string;
+  message_state?: "sent" | "failed" | "unknown";
+};
 export type HireBackend = {
   catalog(signal: AbortSignal): Promise<{ machines: HireMachine[]; error?: string }>;
   directories(signal: AbortSignal, offered: HireMachine[], request: DirectoryQuery): Promise<DirectoryListing>;
@@ -36,7 +40,7 @@ const createFields = new Set(["v", "type", "id", "machine_id", "workspace_id", "
 const createWorkspaceFields = new Set(["v", "type", "id", "machine_id", "cwd", "kind", "first_message"]);
 export const emptyDirs = (error: DirectoryError): DirectoryListing => ({ path: "", parent: null, home: "", directories: [], truncated: false, error });
 
-export function hireDesk(backend: HireBackend | null, send: Send, owner: AbortSignal) {
+export function hireDesk(backend: HireBackend, send: Send, owner: AbortSignal) {
   const seen = new Set<string>();
   let offered: HireMachine[] = [];
   let busy = false;
@@ -46,7 +50,7 @@ export function hireDesk(backend: HireBackend | null, send: Send, owner: AbortSi
     const { id } = msg;
     if (!hireId(id) || owner.aborted || seen.has(id)) return;
     // Never evict a replay guard while its authenticated link is alive.
-    const unavailable = !backend || busy || seen.size >= 4096;
+    const unavailable = busy || seen.size >= 4096;
     if (seen.size < 4096) seen.add(id);
     if (unavailable) {
       if (msg.type === "hire.options") send({ type: "hire.catalog", id, machines: [], error: "unavailable" });
@@ -73,7 +77,7 @@ export function hireDesk(backend: HireBackend | null, send: Send, owner: AbortSi
     busy = true;
     const previous = offered;
     offered = [];
-    // The host can wait 10s for the shell and 60s for the agent to start.
+    // hc can wait 60 seconds for the new agent to be ready.
     const signal = AbortSignal.any([owner, AbortSignal.timeout(msg.type === "hire.options" ? 10_000 : 90_000)]);
     try {
       if (msg.type === "hire.options") {

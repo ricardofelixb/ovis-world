@@ -12,7 +12,6 @@ if $install && [[ -z ${1:-} ]]; then archived=false; fi
 # Without an archive, build beside the packages folder so a cached one doesn't stop the build.
 if $archived; then out=${1:-$cache/packages}; else out=$cache/build; fi
 out=$(realpath -m "$out")
-if [[ -n ${OVIS_SRC:-} ]]; then OVIS_SRC=$(realpath "$OVIS_SRC"); fi
 if [[ -n ${GODOT_BIN:-} ]]; then GODOT_BIN=$(realpath "$GODOT_BIN"); fi
 cd "$(dirname "$0")/.."
 if ! $archived; then
@@ -40,7 +39,7 @@ install -m755 "$src/packaging/linux/"{install.sh,ovis-world} "$app/"
 install -m644 "$src/packaging/linux/ovis-world.svg" "$app/"
 if $archived; then
     tar -C "$tmp" --owner=0 --group=0 --mtime=@0 -czf "$tmp/release.tar.gz" \
-        "$name"/{VERSION,install.sh,ovis-world,ovis-world-companion,ovis-world.pck,ovis-world.svg,ovis-world.x86_64}
+        "$name"/{THIRD_PARTY_NOTICES.txt,VERSION,install.sh,ovis-world,ovis-world-companion,ovis-world.pck,ovis-world.svg,ovis-world.x86_64}
     ln -T "$tmp/release.tar.gz" "$archive"
     echo "$archive"
 fi

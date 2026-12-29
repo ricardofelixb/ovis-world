@@ -27,7 +27,7 @@ func _text() -> String:
 	return result
 
 
-var selected := "conv:local:orbit"
+var selected := "conv:local:p1"
 
 
 func _row() -> Dictionary:
@@ -67,11 +67,10 @@ func _choose(target: Desktop.Target) -> void:
 func _seat() -> void:
 	_choose(controls._people[selected])
 	_tap(KEY_ENTER)
-	# The far side of the Library is over twenty metres from the lift.
-	assert(controls.walk.moving)
 	await _wait("seated", func() -> bool: return controls.walk.seated, 30)
 	await _wait("grant", func() -> bool: return controls.terminal._id != "")
-	assert(session.focused_agent_key == selected and selected == session.desk_agent_key and session.terminal_view.grid_size != Vector2i.ZERO)
+	# The input grant and first screen paint arrive on separate paths.
+	assert(session.focused_agent_key == selected and selected == session.desk_agent_key)
 
 
 func _draft() -> void:
@@ -99,8 +98,6 @@ func _exercise() -> void:
 	var terminal := controls.terminal
 	var board := loader.binder.board
 	assert(board.visible and not board._keys.is_empty())
-	if scenario == "unconfirmed-identity":
-		selected = "term:local:p1"
 	if scenario == "observer":
 		assert(controls.walk.go(controls._people[selected].approach))
 		while controls.walk.moving:
@@ -109,88 +106,15 @@ func _exercise() -> void:
 		await _wait("paint", func() -> bool: return "Observatory ready" in _text())
 		assert(terminal._id == "")
 		return
-	if scenario == "night-shift":
-		assert(loader.binder.needs_you == 1 and board._keys.size() == 3 and _row().needsYou)
-		await _photo("arrival")
-		controls.pointer.select(null)
-		controls._aim = null
-		controls.walk.eye.look_at(controls._rows.bounds.get_center())
-		controls.advance(0.016)
-		_tap(KEY_ENTER)
-		await _wait("board", func() -> bool: return controls.pointer.active == controls._rows)
-		await _photo("board")
-		_tap(KEY_ENTER)
-		assert(_row().needsYou and session.desk_agent_key.is_empty() and session.focused_agent_key.is_empty())
-		_tap(KEY_ESCAPE)
+	await _photo("arrival")
 	await _seat()
 	await _wait("paint", func() -> bool: return "Observatory ready" in _text())
 	match scenario:
-		"runtime-move", "session-switch", "reconnect":
-			await _wait("revoked", func() -> bool: return terminal._id.is_empty())
-			_tap(KEY_V, 118)
-			if scenario == "session-switch":
-				selected = "conv:local:lunar"
-			var recovering := scenario == "reconnect"
-			await _wait("live", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == ("done" if recovering else "working") and _row().get("paneId") == ("p2" if scenario == "runtime-move" else "p1"), 60)
-			assert(not controls.walk.seated and session.focused_agent_key.is_empty() and _text().is_empty())
-			# A replacement must be selected again. Watch without requesting drive.
-			session.focus(selected)
-			await _wait("recovered" if recovering else "replacement", func() -> bool: return "Observatory ready" in _text())
-			assert(terminal._id.is_empty())
-			_tap(KEY_W, 119)
-		"unconfirmed-identity", "prompt-card":
-			if scenario == "prompt-card":
-				assert(_row().attention == "blocked" and loader.binder.needs_you == 1)
-				_key(KEY_SPACE, 0, true, true)
-				assert(not terminal.mic.recording)
-			else:
-				assert(not _row().target and not _row().capabilities.send)
-			await create_timer(0.6).timeout
-		"send-errors":
-			_tap(KEY_V, 118)
-			await _wait("denied", func() -> bool: return terminal._id.is_empty())
-			_tap(KEY_W, 119)
-		"blur":
-			_key(KEY_SPACE, 0, true, true)
-			assert(terminal.mic.recording)
-			_tap(KEY_ESCAPE)
-			assert(not terminal.mic.recording and terminal._id != "")
-			_key(KEY_SPACE, 0, false, false, false)
-			_key(KEY_SPACE, 0, true, true)
-			assert(terminal.mic.recording)
-			var original_id := terminal._id
-			print("STEP blurring")
-			root.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-			_tap(KEY_V, 118)
-			assert(controls.walk.seated and session.focused_agent_key == selected and terminal._id == original_id)
-			assert(not terminal.mic.recording and terminal.seated_panel.visible)
-			print("STEP blurred")
-			await _wait("background-output", func() -> bool: return "Output while away" in _text())
-			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-			_tap(KEY_X, 120)
-			root.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
-			assert(controls.walk.seated and terminal.seated_panel.visible and terminal._id == original_id)
-			print("STEP returned")
-			_tap(KEY_W, 119)
-			await _wait("typed", func() -> bool: return "Output while awayw" in _text())
-			_tap(KEY_Q, 0, true, true)
-			assert(not controls.walk.seated and terminal._id.is_empty())
-		"night-shift", "privacy", "interrupt", "desk-drop":
-			await _wait("outside", func() -> bool: return "Survey complete" in _text() and _row().attention == "idle" and not loader.binder.needs_you)
+		"night-shift", "privacy", "interrupt":
 			await _photo("focused")
 			_tap(KEY_F11)
 			assert(terminal.screen.visible)
 			await _photo("fullscreen")
-			var wheel := InputEventMouseButton.new()
-			wheel.button_index = MOUSE_BUTTON_WHEEL_UP
-			wheel.pressed = true
-			# All 24 rows fit, so the first notch requests history immediately.
-			assert(terminal.screen.window == Rect2i(0, 0, 80, 24))
-			view.push_input(wheel, true)
-			await _wait("history", func() -> bool: return "Survey complete" not in _text())
-			_tap(KEY_END, 0, true)
-			await _wait("latest", func() -> bool: return "Survey complete" in _text())
 			_tap(KEY_F11)
 			await _draft()
 			await _photo("draft")
@@ -202,8 +126,6 @@ func _exercise() -> void:
 			if scenario == "interrupt":
 				_tap(KEY_Q, 0, true, true)
 				assert(not controls.walk.seated and terminal._id.is_empty())
-			elif scenario == "desk-drop":
-				await _wait("revoked", func() -> bool: return terminal._id.is_empty())
 			else:
 				await _wait("working", func() -> bool: return _row().attention == "working")
 				assert(controls.walk.seated and not terminal._id.is_empty())

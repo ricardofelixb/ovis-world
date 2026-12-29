@@ -1,9 +1,8 @@
 import type { DeskAction, Send } from "../ipc/server";
-import type { AgentRecord, OvisEvent, WorldModel } from "../model";
-import { imageMention } from "../ovis/protocol";
+import type { AgentRecord, WorldModel } from "../model";
 import { insertTextProblem } from "../terminal/encode";
 import type { focusedTerminal } from "../terminal/focus";
-import { dictation, type LocalTranscriber, type VoiceConfig } from "../voice/dictation";
+import { dictation, type LocalTranscriber } from "../voice/dictation";
 import type { SpeechEngine } from "../voice/engine";
 import { voicePreview } from "../voice/reply";
 import { hcSpeech } from "./speech";
@@ -26,20 +25,16 @@ type Take = (
   | { type: "broadcast.begin"; clip_id: number; targets: Map<string, Pinned>; total: number }
 ) & { processing?: boolean };
 
-export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: VoiceConfig, terminal: Desk,
-  send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void,
-  engine: SpeechEngine, sample = voicePreview(engine, signal, send, binary), local?: LocalTranscriber) {
-  let voice: Awaited<ReturnType<typeof dictation>> | undefined;
+export function hcCard(connection: () => HcTerminals | undefined, via: "offline" | "off", terminal: Desk,
+  send: Send, signal: AbortSignal, world: () => WorldModel, binary: (packet: Buffer) => void,
+  engine: SpeechEngine, local?: LocalTranscriber) {
+  const voice = dictation(via, send, local);
+  const sample = voicePreview(engine, signal, send, binary);
   let focused: string | null = null;
   let take: Take | undefined;
   let paste: Paste | undefined;
   const clips = new Set<number>();
   const speech = hcSpeech(connection, world, signal, send, binary, engine);
-  // Do not pass a host to dictation, even if a legacy setting is still on disk.
-  void dictation({ via: voiceConfig.via === "off" ? "off" : "offline" }, send, local).then(value => {
-    voice = value;
-    if (Object.keys(world().agents).length) publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !value.reason });
-  });
 
   const voiceEnd = (clip_id: number, error: string) => send({ type: "voice.end", clip_id, error });
   const imageEnd = (clip_id: number, error: string) => send({ type: "image.end", clip_id, error });
@@ -94,7 +89,7 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
       }, owner);
       error = "Image insertion failed. Check the terminal.";
       if (typeof path === "string" && path && paste === bound && seatValid(bound) && !owner.aborted) {
-        if (await terminal.insert(bound.agent_key, bound.input_id, imageMention(path), owner)) error = "";
+        if (await terminal.insert(bound.agent_key, bound.input_id, `@${path} `, owner)) error = "";
       }
     } catch { /* Do not print hc diagnostics or paths. */ }
     if (paste === bound) {
@@ -113,7 +108,7 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
   function cancelTake(error?: string) {
     if (error && take) voiceEnd(take.clip_id, error);
     take = undefined;
-    voice?.cancel();
+    voice.cancel();
   }
   function sync() {
     if (paste && !seatValid(paste)) cancelPaste();
@@ -139,10 +134,9 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
   signal.addEventListener("abort", () => { cancelTake(); cancelPaste(); }, { once: true });
 
   function start(bound: Take) {
-    const error = !voice || voice.reason ? voice?.reason || "Voice input isn't set up" : "";
-    if (error) return voiceEnd(bound.clip_id, error);
+    if (voice.reason) return voiceEnd(bound.clip_id, voice.reason);
     take = bound;
-    voice?.wake();
+    voice.wake();
   }
   function action(msg: DeskAction) {
     switch (msg.type) {
@@ -208,7 +202,7 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
         return;
       case "voice.clip": {
         const bound = take;
-        if (!bound || bound.clip_id !== msg.id || !voice) {
+        if (!bound || bound.clip_id !== msg.id) {
           if (clips.has(msg.id)) return;
           clips.add(msg.id);
           return voiceEnd(msg.id, "No active recording for this terminal.");
@@ -257,5 +251,5 @@ export function hcCard(connection: () => HcTerminals | undefined, voiceConfig: V
     }
     terminal.action(msg);
   }
-  return { action, focus, sync, get enabled() { return !!voice && !voice.reason; }, get missing() { return voice?.missing; } };
+  return { action, focus, sync, enabled: !voice.reason, missing: voice.missing };
 }

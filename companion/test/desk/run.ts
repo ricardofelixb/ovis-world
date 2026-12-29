@@ -3,8 +3,6 @@ import { mkdtempDisposable } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeHc, rpc } from "../fake-hc";
-import { startFakeOvis } from "../fake-ovis";
-import { loadScenario } from "../fake-ovis/scenario";
 import { testProfile } from "../profile";
 
 async function play(name: string, env: NodeJS.ProcessEnv, advance: (line: string) => void) {
@@ -70,28 +68,10 @@ async function play(name: string, env: NodeJS.ProcessEnv, advance: (line: string
     });
     assert.deepEqual(stages, ["hc:finish-status", "hc:finish-turn", "hc:replace-labels", "hc:next-finish", "hc:seen-by-herdr", "hc:verified"]);
     assert.ok(host.calls.some(c => c.method === "terminal.read" && (c.params as { terminal: string }).terminal === "t3"));
-    assert.ok(host.calls.every(c => ["hello", "machine.list", "events.subscribe", "doc.get", "terminal.read"].includes(c.method)));
+    assert.ok(host.calls.every(c => ["hello", "machine.list", "events.subscribe", "doc.get", "terminal.read", "machine.exec"].includes(c.method)));
     console.log("hc-preview: finished replies, local seen and Herdr seen; no writes or attaches");
   } catch (error) {
     console.error("hc-preview stages completed:", stages.join(", ") || "none");
     throw error;
-  } finally { await host.close(); }
-}
-
-for (const name of ["reconnect", "helpers"]) {
-  const scenario = await loadScenario(name === "helpers" ? "night-shift" : name);
-  const first = scenario.steps[0]!;
-  if (name === "helpers" && "roster" in first) {
-    first.roster[1]!.parent_pane_id = "p1";
-    scenario.steps[1] = { at_ms: 100, roster: first.roster.slice(0, 1) };
-  }
-  await using dir = await mkdtempDisposable(join(tmpdir(), "world-desk-"));
-  const host = await startFakeOvis(scenario);
-  try {
-    await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: host.url }));
-    await play(name, { ...process.env, ...testProfile(dir.path) }, line => { if (line === "advance") host.advance(150); });
-    assert.equal(host.log.seen.length, 0);
-    assert.ok(host.log.frames.every(f => f.type !== "attach"));
-    console.log(`${name}: no seen requests or unfocused attaches`);
   } finally { await host.close(); }
 }

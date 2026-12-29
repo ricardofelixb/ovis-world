@@ -1,14 +1,14 @@
 story_id: e01s13
 title: "Run the companion and test suite without Ovis"
 spec: e01s13-hc-only.md
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
     description: "Use only local speech input and test old host settings with a sentinel"
     verify: "bun test --cwd companion test/voice/stt.test.ts test/hc/companion.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Collapse runtime branches and retire host-only IPC values and UI"
     verify: "bun test --cwd companion test/hc test/ipc/schemas.test.ts test/ipc/server.test.ts && tools/godot-test.sh game/tests/link && tools/godot-test.sh game/tests/xr/startup && tools/integration.sh arrival"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -24,7 +24,7 @@ tasks:
     description: "Remove the SDK, stale preloads and fake host; port remaining test owners and enforce the import boundary"
     verify: "bun install --cwd companion --frozen-lockfile && bun test --cwd companion test/boundaries.test.ts && tools/check.sh companion"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Exercise shutdown, reconnect and world switching with fake hc"
     verify: "tools/integration.sh lifecycle && tools/integration.sh world-switch && tools/integration.sh desk-binding"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Run the headless acceptance and speech flow with isolated profiles"
     verify: "env -u QA_PHOTOS -u GAZE_SHOTS tools/integration.sh acceptance && tools/integration.sh speech-interrupt && env -u GAZE_SHOTS tools/integration.sh gaze-voice"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -48,7 +48,7 @@ tasks:
     description: "Run every isolated core case and both regression suites"
     verify: "tools/hc-live.sh all && bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]

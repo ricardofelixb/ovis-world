@@ -5,9 +5,6 @@
     "module": "Preserve",
     "moduleResolution": "bundler",
     "types": ["bun"],
-    "paths": {
-      "@ovis/*": ["./vendor/ovis/packages/*"]
-    },
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,

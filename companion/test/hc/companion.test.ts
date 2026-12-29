@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testProfile } from "../profile";
 import { fakeHc, frame, line, rpc } from "../fake-hc";
-import { startFakeOvis } from "../fake-ovis";
 import { until } from "../voice/fake-engine";
 import { voiceHc } from "../voice/hc-fixture";
 import type { Patch, WorldModel } from "../../src/model";
@@ -244,17 +243,4 @@ test.skipIf(process.platform === "win32")("legacy host settings cannot send a re
     expect(hc.controls.filter(f => f.kind === 0).map(f => f.payload.toString())).toEqual([prompt]);
     expect(requests).toBe(0);
   } finally { await sentinel.stop(true); await hc.close(); }
-});
-
-test("an Ovis URL keeps Ovis in charge, even with an SSH setting", async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-ovis-"));
-  const hc = await fakeHc();
-  const ovis = await startFakeOvis("night-shift");
-  try {
-    await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url, ssh: "-invalid" }));
-    await using client = await world(dir.path, { HC_SOCKET: hc.path });
-    await until(() => client.state() === "connected");
-    expect(client.frames.findLast(f => f.type === "world.snapshot")?.agents["conv:local:solar"]).toBeDefined();
-    expect(hc.calls).toEqual([]);
-  } finally { await hc.close(); await ovis.close(); }
 });

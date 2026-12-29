@@ -18,7 +18,7 @@ function textEnd(bytes: Buffer) {
 }
 
 export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFactory {
-  return (_lost, theme) => ({ attach(agent, screen, state) {
+  return theme => (agent, screen, state) => {
     const scope = connection();
     const terminal = () => {
       if (!scope || scope.client !== connection()?.client) return;
@@ -160,5 +160,5 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
         return input(id)?.data(text) ?? false;
       },
     } };
-  } });
+  };
 }

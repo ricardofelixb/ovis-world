@@ -35,7 +35,7 @@ test("resolve hostile-looking paths and read exact bytes only on the focused age
   } });
   const client = await connectHc({ kind: "socket", path: fake.path }, owner.signal);
   let world = emptyWorld();
-  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event, { readOnly: true }).model; });
+  const roster = new HcRoster("local", "Local", event => { world = reduce(world, event).model; });
   const term: Terminal = { address: "other/t1", state: "live", created_ms: 1, pid: 1, cwd: "/not-the-foreground",
     foreground: { name: "pi", argv: ["pi"], cwd }, argv: ["pi"] };
   roster.start({ seq: 0, terminals: [term] }, [{ name: "other", state: "connected" }]);

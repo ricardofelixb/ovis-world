@@ -75,7 +75,7 @@ func _observe() -> void:
 
 func _soak() -> void:
 	assert(RenderingServer.get_current_rendering_method() == "forward_plus")
-	var key := "conv:local:orbit"
+	var key := "conv:local:p1"
 	var desk := loader.binder.desk_for_agent(key)
 	assert(session.mirror.agents.size() == 3 and loader.binder.needs_you == 1)
 	assert(controls.walk.go(desk.to_global(Vector3.BACK * 1.5)))

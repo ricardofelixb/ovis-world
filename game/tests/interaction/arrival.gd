@@ -31,7 +31,7 @@ func _run() -> void:
 			assert(lift.status.text == "Connecting" and lift.floor_number == 1)
 			link.state = Link.State.RECONNECTING
 			lift.advance(1.34)
-			assert(lift.status.text == Lift.RETRY and lift.done, "do not postpone opening on cold starts")
+			assert(lift.status.text == "Reconnecting to companion" and lift.done, "do not postpone opening on cold starts")
 			room.free()
 			continue
 		link.receive({"v": 1, "type": "welcome", "major": 1, "protocol": "ovis-world-ipc"})
@@ -50,10 +50,9 @@ func _run() -> void:
 			assert(lift.floor_number == 1 and lift.status.text == "Connecting")
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 1, "agents": {}, "machines": {}})
 		else:
-			for state: String in ["Ovis needs a token", "Ovis not configured"]:
-				link.receive({"v": 1, "type": "link.state", "state": state})
-				lift.advance(0)
-				assert(lift.status.text == state)
+			link.receive({"v": 1, "type": "link.state", "state": "herdr-core not found"})
+			lift.advance(0)
+			assert(lift.status.text == "herdr-core not found")
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 0, "agents": {}, "machines": {}})
 			link.receive({"v": 1, "type": "link.state", "state": "reconnecting"})
 		lift.advance(0.4)
@@ -61,7 +60,7 @@ func _run() -> void:
 		if online:
 			assert("M  E  R" in lift.status.text)
 		if not online:
-			assert(lift.status.text == "Ovis unreachable, retrying")
+			assert(lift.status.text == "herdr-core unreachable, retrying")
 		for tick in 180:
 			lift.advance(1.0 / 60)
 		assert(lift.done and eye.global_position.is_equal_approx(Vector3(0, 1.65, 5.1)))

@@ -15,7 +15,7 @@ async function withPreview(run: (fixture: {
   calls: { method: string; params: unknown }[];
 }) => Promise<void>) {
   let model = emptyWorld();
-  const roster = new HcRoster("local", "Local", event => { model = reduce(model, event, { readOnly: true }).model; });
+  const roster = new HcRoster("local", "Local", event => { model = reduce(model, event).model; });
   roster.start({ seq: 0, terminals: [
     agent("remote/t1", { state: "done", msg: "Status fallback\nhere ghp_secret" }),
     agent("remote/t2", { state: "working", title: "Checking the map\nhttps://u:pass@host" }),

@@ -2,10 +2,20 @@
 # Run a live test without touching the user's herdr-core session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type && $1 != preview && $1 != hire && $1 != image && $1 != talk && $1 != files && $1 != pulls ) ]]; then
-    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type|preview|hire|image|talk|files|pulls}' >&2
-    exit 2
-fi
+cases=(connect rooms watch type preview hire image talk files pulls)
+case ${1:-} in
+    all)
+        [[ $# == 1 ]] || exit 2
+        for scenario in "${cases[@]}"; do "$0" "$scenario"; done
+        exit
+        ;;
+    *)
+        if [[ $# != 1 || " ${cases[*]} " != *" $1 "* ]]; then
+            echo 'Usage: tools/hc-live.sh {all|connect|rooms|watch|type|preview|hire|image|talk|files|pulls}' >&2
+            exit 2
+        fi
+        ;;
+esac
 bun=$(bun -e 'console.log(process.execPath)')
 root=$(mktemp -d /tmp/ovis-hc.XXXXXXXX)
 started=false
