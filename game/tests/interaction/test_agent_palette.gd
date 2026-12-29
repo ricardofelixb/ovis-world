@@ -192,6 +192,12 @@ func test_distinct_quotas_fit_beside_long_metadata() -> void:
 			check(not fitted.contains("…fort"), "omit optional fields whole if they do not fit")
 
 
+func test_quota_uses_free_space_beside_a_short_workspace() -> void:
+	for quota: String in ["5h window: 10% left", "5h window: 90% left"]:
+		var row := {"workspace":"Dev", "detail":PackedStringArray(), "quota":quota}
+		check(Palette._fit_detail(row, 308) == "Dev · Quota: " + quota, "do not clip quota when the full text fits")
+
+
 func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
 	var palette := _mount({
 		"a":_agent("m1", "A", "Garden"),

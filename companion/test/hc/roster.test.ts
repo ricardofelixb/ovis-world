@@ -260,8 +260,16 @@ test("account names and structured metadata never enter display labels", () => {
     "agent.effort": "{\"account\":\"orchard-team\"}",
     "agent.quota": "5h left (account: orchard-team)",
   } })] }, []);
-  const record = world().agents["conv:local:t7"]!;
-  for (const field of ["quota", "modelLabel", "effort"]) expect(record).not.toHaveProperty(field);
+  const get = () => world().agents["conv:local:t7"]!;
+  expect(get()).not.toHaveProperty("modelLabel");
+  expect(get()).not.toHaveProperty("effort");
+  expect(get()).not.toHaveProperty("quota");
+  roster.apply(event(1, "labels", "t7", { labels: {
+    "agent.model": "accountId=orchard",
+    "agent.effort": "5h {\"left\":5,\"account\":\"orchard-team\"}",
+    "agent.quota": "5h left (accountName: orchard)",
+  } }));
+  for (const field of ["quota", "modelLabel", "effort"]) expect(get()).not.toHaveProperty(field);
 });
 
 const garden = (name: string) => ({ spaces: [{ id: "garden", name, tabs: [{ id: "tab-garden", root: {
