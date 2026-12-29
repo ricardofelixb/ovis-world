@@ -58,6 +58,14 @@ test("ignores unknown shapes and unknown tabs, and hashes the start folder inste
   expect(roomOf(opened, readRooms(doc))).toEqual(folder);
 });
 
+test("workspace labels name a folder-backed room without changing its ID", () => {
+  const id = "folder-38c42aa5fe122381";
+  expect(roomOf(terminal("t7", { "ovis.workspace": "Orchard Bench", where: "Other / tab" })))
+    .toEqual({ id, name: "Orchard Bench" });
+  expect(roomOf(terminal("t7", { "ovis.workspace": id, where: "Orchard Bench / tab" })))
+    .toEqual({ id, name: "Orchard Bench" });
+});
+
 test("document addresses are local to the machine, not aliases for other machines", () => {
   const rooms = readRooms({ spaces: [{ id: "garden", name: "Garden", tabs: [{ root: pane("other/t7") }] }] });
   expect(roomOf(terminal("t7"), rooms).id).toBe("folder-38c42aa5fe122381");
