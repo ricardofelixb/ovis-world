@@ -1,7 +1,7 @@
 story_id: e01s01
 title: "Connect to hc and seat live agents"
 spec: e01s01-connect-and-seat-agents.md
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
@@ -48,7 +48,7 @@ tasks:
     description: "Keep the whole companion green"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
