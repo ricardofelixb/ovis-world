@@ -186,7 +186,9 @@ export class HcRoster {
         this.terminals.set(address, { ...previous, foreground: data as Terminal["foreground"] });
       } else if (type === "lost") {
         this.terminals.set(address, { ...previous, ...data as Partial<Terminal>, pid: null, foreground: null });
-      } else if (["status", "turn", "keep", "title", "labels", "size"].includes(type)) {
+      } else if (type === "turn") {
+        this.terminals.set(address, { ...previous, turn: (data as { turn: number }).turn });
+      } else if (["status", "keep", "title", "labels", "size"].includes(type)) {
         this.terminals.set(address, { ...previous, ...data as Partial<Terminal> });
       } else return;
     } else return;
