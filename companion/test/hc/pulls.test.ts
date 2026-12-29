@@ -36,23 +36,32 @@ test("mapping keeps plain gh facts, caps text, and does not expose unsupported r
   expect(more).not.toHaveProperty("threads");
 });
 
+function fakeClock() {
+  let time = 0;
+  const timers = new Map<() => void, number>();
+  return {
+    now: () => time,
+    wait(ms: number, run: () => void) { timers.set(run, time + ms); return () => { timers.delete(run); }; },
+    advance(ms: number) {
+      time += ms;
+      const due = [...timers].filter(([, at]) => at <= time);
+      for (const [run] of due) if (timers.delete(run)) run();
+    },
+  };
+}
+
+function execResult(value: unknown, flags = {}) {
+  return { code: 0, stdout: Buffer.from(JSON.stringify(value)).toString("base64"), stderr: "", timed_out: false, truncated: false, ...flags };
+}
+
 test("watches only visible hc checkouts, pages locally and validates held and missing cards", async () => {
   const frames: Parameters<Send>[0][] = [];
   const owner = new AbortController();
-  let time = 0;
-  let timers = new Map<() => void, number>();
-  const clock = { now: () => time, wait(ms: number, run: () => void) { timers.set(run, time + ms); return () => { timers.delete(run); }; } };
-  const advance = (ms: number) => {
-    time += ms;
-    const due = [...timers].filter(([, at]) => at <= time);
-    for (const [run] of due) { timers.delete(run); run(); }
-  };
+  const clock = fakeClock(), { advance } = clock;
   let remote: (req: Request, reply: (value: unknown, flags?: object) => void) => void = (_req, reply) => reply(Array.from({ length: 9 }, (_, i) => item(i + 1)));
   const fake = await fakeHc({ onCall(req, peer) {
     if (req.method !== "machine.exec") return;
-    const reply = (value: unknown, flags = {}) => peer.write(rpc(req.id, {
-      code: 0, stdout: Buffer.from(JSON.stringify(value)).toString("base64"), stderr: "", timed_out: false, truncated: false, ...flags,
-    }));
+    const reply = (value: unknown, flags = {}) => peer.write(rpc(req.id, execResult(value, flags)));
     if (params(req)?.on) remote(req, reply);
     else reply([item(1, "Local")]);
     return true;
@@ -141,5 +150,124 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     watch([local]);
     open("old-room");
     expect(frames.some(f => ["paused", "wrong-page", "old-room"].includes(String(f.id)))).toBe(false);
-  } finally { owner.abort(); timers.clear(); await fake.close(); }
+  } finally { owner.abort(); await fake.close(); }
+});
+
+const numbers = (n: number) => Array.from({ length: n }, (_, i) => item(i + 1));
+async function boardFixture(initial: unknown[]) {
+  const clock = fakeClock(), owner = new AbortController();
+  const frames: Parameters<Send>[0][] = [];
+  const views: ((value: unknown) => void)[] = [];
+  let list = initial, lists = 0;
+  const fake = await fakeHc({ onCall(req, peer) {
+    if (req.method !== "machine.exec") return;
+    const reply = (value: unknown) => peer.write(rpc(req.id, execResult(value)));
+    if (params(req)?.argv?.[2] === "list") { lists++; reply(list); }
+    else views.push(reply);
+    return true;
+  } });
+  const close = async () => { owner.abort(); await fake.close(); };
+  try {
+    const client = await connectHc({ kind: "socket", path: fake.path }, owner.signal);
+    const roster = new HcRoster("local", "Local", () => {});
+    roster.start({ seq: 0, terminals: [{ address: "a", argv: ["pi"], cwd: "/checkout", state: "live", created_ms: 1, pid: 1,
+      labels: { "herdr.space": "room" } }] }, []);
+    const scope = { client, roster };
+    const { request } = hcPulls(() => scope, frame => frames.push(frame), owner.signal, clock);
+    const room = { machine_id: "local", workspace_id: "room" };
+    const watch = (page = 0, paused = false) => request({ type: "prs.watch", rooms: [{ ...room, page }], paused });
+    const board = () => frames.findLast(f => f.type === "prs.board");
+    const cards = () => (board()?.cards ?? []) as { id: string; number: number; state: string }[];
+    watch();
+    await until(board, 1000);
+    return { watch, board, cards, views, close, request, setList: (value: unknown[]) => { list = value; }, lists: () => lists,
+      advance: clock.advance, flush: () => client.call("machine.list", {}, owner.signal),
+      open: (id: string, card_id = cards()[0]!.id) => request({ type: "prs.open", ...room, id, card_id, full: true }),
+      detail: (id: string) => frames.findLast(f => f.type === "prs.detail" && f.id === id),
+    };
+  } catch (error) { await close(); throw error; }
+}
+
+test("resumes a held read after pausing without requiring another open", async () => {
+  const f = await boardFixture([item(1)]);
+  try {
+    f.open("held");
+    await until(() => f.views.length === 1, 1000);
+    expect(f.detail("held")).toMatchObject({ reading: true });
+    f.watch(0, true);
+    f.views[0]!({ ...item(1), state: "OPEN", body: "Abandoned reply" });
+    await f.flush();
+    expect(f.views).toHaveLength(1);
+    expect(f.detail("held")).not.toHaveProperty("body");
+    f.watch();
+    await until(() => f.views.length === 2, 1000);
+    f.views[1]!({ ...item(1), state: "OPEN", body: "Resumed reply" });
+    await until(() => f.detail("held")?.body === "Resumed reply", 1000);
+    expect(f.detail("held")).not.toHaveProperty("reading");
+  } finally { await f.close(); }
+});
+
+test("fresh list facts replace cached review and checks for held and reopened cards", async () => {
+  const passing = { __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS", name: "build" };
+  const pull = { ...item(1), reviewDecision: "APPROVED", statusCheckRollup: [passing] };
+  const f = await boardFixture([pull]);
+  try {
+    f.open("held");
+    await until(() => f.views.length === 1, 1000);
+    f.views[0]!({ ...pull, state: "OPEN", body: "Description" });
+    await until(() => f.detail("held")?.body, 1000);
+    expect(f.detail("held")).toMatchObject({ review: "approved", checks: { passed: 1, failed: 0 } });
+    f.setList([{ ...pull, reviewDecision: "CHANGES_REQUESTED", statusCheckRollup: [{ ...passing, conclusion: "FAILURE" }] }]);
+    f.advance(120_000);
+    await until(() => f.cards()[0]?.state === "blocked", 1000);
+    const refreshed = { body: "Description", review: "changes_requested", checks: { passed: 0, failed: 1 } };
+    expect(f.detail("held")).toMatchObject(refreshed);
+    f.request({ type: "prs.close", id: "held" });
+    f.open("reopened");
+    expect(f.detail("reopened")).toMatchObject(refreshed);
+    expect(f.views).toHaveLength(1);
+    f.setList([item(1)]);
+    f.advance(180_000);
+    await until(() => f.cards()[0]?.state === "ready" && f.views.length === 2, 1000);
+    f.views[1]!({ ...pull, state: "OPEN", body: "Updated description" });
+    await until(() => f.detail("reopened")?.body === "Updated description", 1000);
+    expect(f.detail("reopened")).toMatchObject({ checks: { passed: 0, failed: 0 } });
+    expect(f.detail("reopened")?.review).toBeUndefined();
+  } finally { await f.close(); }
+});
+
+test("retains an unexpired merge stamp through a refresh on another page", async () => {
+  const f = await boardFixture(numbers(9));
+  try {
+    f.setList(numbers(8));
+    f.advance(120_000);
+    await until(() => f.views.length === 1, 1000);
+    f.views[0]!({ state: "MERGED" });
+    await until(() => f.cards()[0]?.state === "merged", 1000);
+    f.watch(1);
+    expect(f.cards().map(card => card.number)).toEqual([1]);
+    f.advance(125_000);
+    await until(() => f.lists() === 3, 1000);
+    await f.flush();
+    f.watch();
+    expect(f.cards()[0]).toMatchObject({ number: 9, state: "merged" });
+    f.advance(55_000);
+    expect(f.cards()[0]).toMatchObject({ number: 8, state: "ready" });
+  } finally { await f.close(); }
+});
+
+test("pages exactly 500 open pulls and rejects an oversized refresh", async () => {
+  const f = await boardFixture(numbers(500));
+  try {
+    expect(f.board()).toMatchObject({ page: 0, pages: 63, more: 492 });
+    expect(f.cards().map(card => card.number)).toEqual([500, 499, 498, 497, 496, 495, 494, 493]);
+    f.watch(64);
+    expect(f.board()).toMatchObject({ page: 62, pages: 63, more: 0 });
+    expect(f.cards().map(card => card.number)).toEqual([4, 3, 2, 1]);
+    expect(f.lists()).toBe(1);
+    f.setList(numbers(501));
+    f.advance(120_000);
+    await until(() => f.board()?.stale, 1000);
+    expect(f.cards().map(card => card.number)).toEqual([4, 3, 2, 1]);
+  } finally { await f.close(); }
 });
