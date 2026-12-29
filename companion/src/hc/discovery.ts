@@ -14,6 +14,15 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
   let ready = false, draining = false;
   const machines = async () => (await client.call<{ machines: Machine[] }>("machine.list", {},
     AbortSignal.any([signal, AbortSignal.timeout(5000)]))).machines;
+  let requested = 0, applied = 0;
+  async function refreshMachines() {
+    const revision = ++requested;
+    const current = await machines();
+    // A scheduled poll must not overwrite a newer read made for a removal.
+    if (signal.aborted || revision < applied) return;
+    applied = revision;
+    roster.updateMachines(current);
+  }
 
   async function drain() {
     if (!ready || draining) return;
@@ -29,7 +38,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
             // hc also sends removed when a remote line loses its roster. Read
             // the line state before treating a removal as a program exit.
             if (params.type === "removed" && params.terminal?.includes("/")) {
-              roster.updateMachines(await machines());
+              await refreshMachines();
             }
             if (!signal.aborted) roster.apply(params);
           }
@@ -65,8 +74,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
   void drain();
   while (!signal.aborted) {
     await delay(5000, undefined, { signal });
-    const current = await machines();
-    if (!signal.aborted) roster.updateMachines(current);
+    await refreshMachines();
   }
 }
 
