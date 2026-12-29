@@ -339,14 +339,14 @@ func test_cards_show_status_and_review_requested_badges() -> void:
 	_office()
 	_show([
 		_row(6, "waiting", {"reason":"review", "review_requested":true}),
-		_row(5, "ready"),
+		_row(5, "ready", {"full":true}),
 		_row(4, "blocked", {"reason":"checks_failed"}),
 		_row(3, "blocked", {"reason":"conflicts"}),
 		_row(2, "draft"),
 		_row(1, "merged"),
 	])
 	check(_card(6)._badge.text == "YOUR REVIEW", "Review requested badge")
-	check(_card(5)._badge.text == "READY", "Ready badge")
+	check(_card(5)._badge.text == "READY", "A full plain-gh card needs no fork review flag")
 	check(_card(4)._badge.text == "CHECKS FAILED", "Checks failed badge")
 	check(_card(3)._badge.text == "CONFLICTS", "Conflicts badge")
 	check(_card(2)._badge.text == "DRAFT", "Draft badge")

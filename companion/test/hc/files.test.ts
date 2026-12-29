@@ -39,11 +39,16 @@ test("resolve hostile-looking paths and read exact bytes only on the focused age
   const term: Terminal = { address: "other/t1", state: "live", created_ms: 1, pid: 1, cwd: "/not-the-foreground",
     foreground: { name: "pi", argv: ["pi"], cwd }, argv: ["pi"] };
   roster.start({ seq: 0, terminals: [term] }, [{ name: "other", state: "connected" }]);
-  const reader = hcFiles(() => ({ client, roster }), id => world.agents[id], frame => frames.push(frame), owner.signal,
-    chunk => chunks.push(chunk), () => false);
+  const scope = { client, roster };
+  const reader = hcFiles(() => scope, id => world.agents[id], frame => frames.push(frame), owner.signal,
+    chunk => chunks.push(chunk), () => false).request;
   const open = (stream_id: number, path: string) => reader({ type: "file.open", stream_id, agent_key: key, path });
   const read = (stream_id: number) => reader({ type: "file.read", stream_id });
-  const wait = (stream: number, type = "file.end") => until(() => frames.find(f => f.type === type && f.stream_id === stream));
+  const wait = async (stream: number, type = "file.end") => {
+    const found = () => frames.find(f => (f.type === type || f.type === "file.end") && f.stream_id === stream);
+    await until(found, 1000);
+    return found();
+  };
   try {
     const name = "- $(echo wrong) ' \".txt";
     await writeFile(join(cwd, name), text);

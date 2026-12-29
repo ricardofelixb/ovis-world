@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, symlink } from "node:fs/promises";
+import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { hcCard } from "../../src/hc/card";
 import { connectHc, type HcChannel } from "../../src/hc/client";
+import { exec } from "../../src/hc/exec";
+import { hcFiles } from "../../src/hc/files";
+import { hcPulls } from "../../src/hc/pulls";
 import { hcDesk, type HcTerminals } from "../../src/hc/terminal";
 import { hcHire } from "../../src/hc/hire";
 import { hcPreviews } from "../../src/hc/preview";
@@ -165,6 +168,70 @@ async function liveDesk(run: (desk: {
     } finally { hc.close(); }
   }
 }
+
+test.skipIf(!root)("files: streams exact text and binary bytes from released hc", async () => {
+  const { root, target, pi, signal, hc } = await scratchCore();
+  const owner = new AbortController(), frames: Parameters<Send>[0][] = [], chunks: Buffer[] = [];
+  const cwd = join(root, "agent's folder");
+  await mkdir(cwd);
+  const text = Buffer.from("one 🌱\r\n" + "x".repeat(100 * 1024) + "\nlast line");
+  const image = Buffer.from("89504e470d0a1a0a00ff", "hex");
+  let world = emptyWorld(), scope: HcTerminals | undefined, watching: Promise<void> | undefined;
+  const focus = focusedTerminal(hcDesk(() => scope), () => {}, () => false);
+  try {
+    const lead = await hc.call<Terminal>("terminal.run", { argv: [pi, "15"], cwd, no_parent: true }, signal);
+    const agent_key = `conv:local:${lead.address}`;
+    watching = discoverHc(() => target, owner.signal, event => {
+      world = reduce(world, event, { readOnly: true }).model;
+      focus(world, agent_key);
+    }, () => {}, next => { scope = next; });
+    await until(() => focus.focusedAgent(agent_key));
+    const files = hcFiles(() => scope, key => focus.focusedAgent(key), f => frames.push(f), owner.signal, c => chunks.push(c), () => false);
+    const fixtures = [["- notes.txt", text, "text"], ["sample.png", image, "image"], ["empty.txt", Buffer.alloc(0), "text"]] as const;
+    for (const [i, [name, bytes, kind]] of fixtures.entries()) {
+      const path = join(cwd, name);
+      await writeFile(path, bytes);
+      const stream_id = i + 1;
+      files.request({ type: "file.open", stream_id, agent_key, path: name });
+      const find = (type: string) => frames.find(f => f.type === type && f.stream_id === stream_id);
+      await until(() => find("file.info") || find("file.end"), 1000);
+      expect(find("file.info") ?? find("file.end")).toMatchObject({ kind, path });
+      files.request({ type: "file.read", stream_id });
+      await until(() => find("file.end"), 1000);
+      expect(find("file.end")).not.toHaveProperty("error");
+      expect(chunks[i]?.subarray(16)).toEqual(bytes);
+    }
+  } finally { focus.dispose(); owner.abort(); await watching; hc.close(); }
+}, 8000);
+
+test.skipIf(!root)("pulls: released hc runs only the scratch gh in the room checkout", async () => {
+  const { root, pi, signal, hc } = await scratchCore();
+  const owner = new AbortController(), frames: Parameters<Send>[0][] = [];
+  try {
+    const cwd = join(root, "room checkout");
+    await mkdir(cwd);
+    // Check the inherited PATH before allowing any gh invocation.
+    const where = await exec(hc, { cwd }, ["sh", "-c", "command -v gh"], signal);
+    expect(where.stdout.toString().trim()).toBe(join(root, "bin", "gh"));
+    const lead = await hc.call<Terminal>("terminal.run", { argv: [pi, "15"], cwd, no_parent: true, labels: { "herdr.space": "fixture" } }, signal);
+    const roster = new HcRoster("local", hc.core.name, () => {});
+    roster.start({ seq: 0, terminals: [lead] }, []);
+    const scope = { client: hc, roster };
+    const pulls = hcPulls(() => scope, frame => frames.push(frame), owner.signal);
+    const room = { machine_id: "local", workspace_id: "fixture" };
+    pulls.request({ type: "prs.watch", rooms: [room], paused: false });
+    await until(() => frames.find(f => f.type === "prs.board"), 1000);
+    const cards = frames.find(f => f.type === "prs.board")?.cards as { id: string }[];
+    expect(cards).toMatchObject([{ title: "Live room fixture", number: 12, state: "ready", full: true }]);
+    pulls.request({ type: "prs.open", ...room, id: "fixture-open", card_id: cards[0]!.id, full: true });
+    await until(() => frames.some(f => f.type === "prs.detail" && !f.reading), 1000);
+    expect(frames.at(-1)).toMatchObject({ type: "prs.detail", id: "fixture-open", author: "fern", body: "Plain gh" });
+    const argv = (await Bun.file(join(root, "gh-calls")).text()).trimEnd().split("\n");
+    expect(argv).toEqual([cwd, "pr", "list", "--state", "open", "--limit", "500", "--json",
+      "number,url,title,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup", cwd, "pr", "view", "12", "--json",
+      "number,url,title,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup,state,author,headRefName,baseRefName,body,additions,deletions,changedFiles,createdAt"]);
+  } finally { owner.abort(); hc.close(); }
+}, 8000);
 
 test.skipIf(!root)("watch: paints the live PTY and follows a different viewer without resizing", async () => {
   await liveDesk(async ({ get, viewer, paint, status }) => {

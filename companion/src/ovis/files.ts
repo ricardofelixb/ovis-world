@@ -1,31 +1,13 @@
+import { fileOpenFields, filePacket, MAX_CANDIDATES, MAX_FILE_BYTES, type FileError, type FileRequest } from "../ipc/files";
 import type { Send } from "../ipc/server";
+import { isAbsolutePath, isFilePath } from "../terminal/paths";
 import { sanitizeText, type WorldModel } from "../model";
 import type { FileKind } from "./protocol";
 import { ApiError, createHostClient, createHttpTransport, createNativeClient, fromHttpError, isOvisError,
   type HttpTransportOptions } from "./sdk";
 
-export type FileRequest = { type: "file.open"; stream_id: number; agent_key: string; path: string }
-  | { type: "file.read" | "file.close"; stream_id: number };
-type FileError = "not_found" | "denied" | "too_large" | "offline" | "timeout" | "failed";
-const MAX_CANDIDATES = 10;
-
-/** One packet, and half of what the link holds before it drops. */
-export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const STEP_TIMEOUT_MS = 20_000;
-const MAX_PATH_LENGTH = 2048;
-const PATH_RE = /^(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])[^\u0000-\u001f\u007f-\u009f]+$/;
-// Against the pane's folder. The host refuses any `..` segment.
-const RELATIVE_RE = /^(?![~/])(?!.*(?:^|\/)\.\.(?:\/|$))[^:\\\u0000-\u001f\u007f-\u009f]+$/;
-const FORMAT = 5;
 const kinds: FileKind[] = ["image", "video", "audio", "pdf", "text", "binary"];
-const openFields = new Set(["v", "type", "stream_id", "agent_key", "path"]);
-
-/** A path from the root, the home folder or a Windows drive. A network share is none of these. */
-export const isAbsolutePath = (path: unknown): path is string =>
-  typeof path === "string" && path.length <= MAX_PATH_LENGTH && PATH_RE.test(path);
-/** A whole path, or one relative to the pane's folder. A bare name is one too. */
-export const isFilePath = (path: unknown): path is string =>
-  isAbsolutePath(path) || typeof path === "string" && path.length <= MAX_PATH_LENGTH && RELATIVE_RE.test(path);
 
 function reasonFor(failure: unknown): FileError {
   const error = failure instanceof ApiError
@@ -35,13 +17,6 @@ function reasonFor(failure: unknown): FileError {
   if (error.kind === "forbidden" || error.kind === "unauthorized") return "denied";
   if (error.kind === "unreachable" || error.code === "machine_not_found") return "offline";
   return error.kind === "not_found" || error.kind === "timeout" ? error.kind : "failed";
-}
-
-function packet(id: number, seq: number, bytes: Uint8Array) {
-  const out = Buffer.allocUnsafe(16 + bytes.length);
-  [1, id, seq, FORMAT].forEach((n, i) => out.writeUInt32LE(n, i * 4));
-  out.set(bytes, 16);
-  return out;
 }
 
 /** Describes, then reads, the one file the player has open, on the PC and in the pane of the agent that named it. */
@@ -117,7 +92,7 @@ export function fileReader(config: HttpTransportOptions, send: Send, owner: Abor
         await Bun.sleep(10);
       }
       if (held !== file) return;
-      binary(packet(file.id, 0, bytes));
+      binary(filePacket(file.id, bytes));
       end();
     });
   }
@@ -125,7 +100,7 @@ export function fileReader(config: HttpTransportOptions, send: Send, owner: Abor
   return (msg: FileRequest) => {
     if (owner.aborted) return;
     if (msg.type === "file.open") {
-      if (Object.keys(msg).every(key => openFields.has(key))) open(msg);
+      if (Object.keys(msg).every(key => fileOpenFields.has(key))) open(msg);
     } else if (held?.id === msg.stream_id) {
       if (msg.type === "file.close") close();
       else if (held.size !== undefined) read(held);

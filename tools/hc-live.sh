@@ -2,8 +2,8 @@
 # Run a live test without touching the user's herdr-core session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type && $1 != preview && $1 != hire && $1 != image && $1 != talk ) ]]; then
-    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type|preview|hire|image|talk}' >&2
+if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type && $1 != preview && $1 != hire && $1 != image && $1 != talk && $1 != files && $1 != pulls ) ]]; then
+    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type|preview|hire|image|talk|files|pulls}' >&2
     exit 2
 fi
 bun=$(bun -e 'console.log(process.execPath)')
@@ -28,6 +28,11 @@ export HC_SESSION=${root##*/} OVIS_HC_LIVE_ROOT=$root
 export XDG_RUNTIME_DIR="$root/run" XDG_STATE_HOME="$root/state" XDG_CONFIG_HOME="$root/config"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$root/home" "$root/bin"
 export HOME="$root/home" PATH="$root/bin:$PATH"
+if [[ $1 == pulls ]]; then
+    install -m 700 companion/test/hc/fixtures/gh "$root/bin/gh"
+    export GH_CONFIG_DIR="$root/gh-config"
+    unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+fi
 started=true
 hc server start >/dev/null
 "$bun" test --cwd companion test/hc/live.test.ts -t "^$1:"

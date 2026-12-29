@@ -7,6 +7,8 @@ import type { Send } from "../../src/ipc/server";
 import { fakeHc, rpc, type Request } from "../fake-hc";
 import { until } from "../voice/fake-engine";
 
+const params = (req?: Request) => req?.params as { on?: string; cwd?: string; argv?: string[] } | undefined;
+
 function item(number: number, title = `Pull ${number}`) {
   return { number, title, url: `https://github.com/garden/tools/pull/${number}`, isDraft: false, reviewDecision: "", mergeStateStatus: "CLEAN", statusCheckRollup: [] };
 }
@@ -21,6 +23,7 @@ test("mapping keeps plain gh facts, caps text, and does not expose unsupported r
   expect(mapPull({ ...item(1), statusCheckRollup: [pending] })?.status).toEqual({ state: "waiting", reason: "checks" });
   expect(mapPull({ ...item(1), statusCheckRollup: null })?.status).toEqual({ state: "waiting" });
   expect(mapPull(item(1))?.status).toEqual({ state: "ready" });
+  expect(mapPull({ ...item(1), reviewDecision: "UNKNOWN" })?.status).toEqual({ state: "waiting" });
   expect(mapPull(pull)?.title).toHaveLength(120);
   expect(mapPull({ ...item(1), url: "https://name:secret@github.com/garden/tools/pull/1" })).toBeUndefined();
   expect(mapPullDetails({ ...pull, state: "OPEN", author: { login: "fern" }, body: "## Hello\n\n<!-- secret -->" + "x".repeat(7000),
@@ -50,7 +53,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     const reply = (value: unknown, flags = {}) => peer.write(rpc(req.id, {
       code: 0, stdout: Buffer.from(JSON.stringify(value)).toString("base64"), stderr: "", timed_out: false, truncated: false, ...flags,
     }));
-    if (req.params?.on) remote(req, reply);
+    if (params(req)?.on) remote(req, reply);
     else reply([item(1, "Local")]);
     return true;
   } });
@@ -70,10 +73,10 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     const say = (id: string, test: (f: Parameters<Send>[0]) => boolean) => until(() => frames.some(f => f.type === "prs.detail" && f.id === id && test(f)), 1000);
     watch([local, peer, { ...peer, workspace_id: "guessed" }]);
     await until(() => board("peer") && board("local"), 1000);
-    expect(fake.calls.slice(1).map(r => [r.params?.on, r.params?.cwd])).toEqual([[undefined, "/local/checkout"], ["peer", "/remote/checkout"]]);
+    expect(fake.calls.slice(1).map(r => [params(r)?.on, params(r)?.cwd])).toEqual([[undefined, "/local/checkout"], ["peer", "/remote/checkout"]]);
     expect(board("peer")).toMatchObject({ page: 0, pages: 2, more: 1, cards: Array.from({ length: 8 }, (_, i) => expect.objectContaining({ number: 9 - i, full: true })) });
     expect(board("local")).toMatchObject({ cards: [expect.objectContaining({ title: "Local" })] });
-    const card = (board("peer")!.cards as { id: string }[])[0].id;
+    const card = (board("peer")!.cards as { id: string }[])[0]!.id;
     watch([{ ...peer, page: 1 } as typeof peer]);
     expect(board("peer")).toMatchObject({ page: 1, cards: [expect.objectContaining({ number: 1 })] });
     const open = (id: string, card_id = card) => request({ type: "prs.open", id, card_id, ...peer, full: true });
@@ -113,7 +116,7 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     open("paused");
     expect(fake.calls).toHaveLength(pausedCount);
     remote = (req, reply) => {
-      const args = req.params?.argv as string[];
+      const args = params(req)!.argv!;
       if (args[2] === "list") reply(Array.from({ length: 8 }, (_, i) => item(i + 1)));
       else {
         expect(args.slice(0, 5)).toEqual(["gh", "pr", "view", "9", "--json"]);
@@ -124,12 +127,16 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     watch([peer]);
     const top = () => (board("peer")?.cards as { state: string; number: number }[])[0];
     await until(() => top()?.state === "merged", 1000);
-    expect(top().number).toBe(9);
+    expect(top()?.number).toBe(9);
+    advance(179_999);
+    expect(top()?.state).toBe("merged");
+    advance(1);
+    await until(() => top()?.number === 8, 1000);
     remote = (_req, reply) => reply([]);
     roster.updateDocument("peer", doc("/changed/checkout"));
     sync();
-    await until(() => board("peer")?.cards instanceof Array && !board("peer")!.cards.length, 1000);
-    expect(fake.calls.at(-1)?.params?.cwd).toBe("/changed/checkout");
+    await until(() => params(fake.calls.at(-1))?.cwd === "/changed/checkout" &&
+      (board("peer")?.cards as unknown[] | undefined)?.length === 0, 1000);
     expect(frames.filter(f => f.id === "cached")).toHaveLength(1);
     watch([local]);
     open("old-room");

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type AgentRecord, type MachineRoster, type OvisEvent, type RosterRow } from "../model";
+import { isAbsolutePath } from "../terminal/paths";
 import { statusText } from "./screen-text";
 import { agentKind, agentLabel } from "./agents";
 import { roomOf, type RoomDocument } from "./rooms";
@@ -137,6 +138,18 @@ export class HcRoster {
     const { machineId, paneId, terminalId, target } = agent;
     const terminal = this.terminal(machineId, paneId);
     if (terminal && target?.binding === terminalId && binding(paneId, terminal) === terminalId) return terminal;
+  }
+
+  roomCheckout(machineId: string, workspaceId: string) {
+    const machine = this.hireMachine(machineId);
+    if (!machine) return this.links.has(machineId) ? null : undefined;
+    const rows = this.published.get(machineId)?.rows.filter(row => row.workspaceId === workspaceId);
+    if (!rows?.length) return;
+    const { on, spaces } = machine;
+    const folder = spaces?.get(workspaceId)?.folder;
+    const lead = rows.find(row => !row.parent_pane_id) ?? rows[0]!; // rows are in stable pane order
+    const cwd = isAbsolutePath(folder) ? folder : this.terminal(machineId, lead.paneId)?.cwd;
+    if (isAbsolutePath(cwd)) return { on, cwd };
   }
 
   private replace({ seq, terminals }: TerminalSnapshot) {
