@@ -2,6 +2,8 @@ extends SceneTree
 
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
+const Updates = preload("res://core/interaction/lead_updates.gd")
+const Notice = preload("res://core/interaction/lead_notice.gd")
 
 
 func _initialize() -> void:
@@ -15,30 +17,24 @@ func _run() -> void:
 	loader.switch_to(&"meridian")
 	var desk := loader.binder
 	var bootstrap := OS.read_string_from_stdin().strip_edges().split(" ")
+	var updates := Updates.new()
+	var notice := Notice.new()
+	if bootstrap[2] == "hc-preview":
+		root.add_child(updates)
+		updates.setup(session)
+		root.add_child(notice)
+		notice.setup(session, updates, desk)
+	else:
+		updates.free()
+		notice.free()
 	session.link.connect_local(bootstrap[0].to_int(), bootstrap[1])
 	process_frame.connect(session.link.poll)
 	while session.mirror.agents.is_empty():
 		await process_frame
 	var cues := desk.stations[0].cues
 	match bootstrap[2]:
-		"night-shift":
-			assert(desk.stations[1].cues.raised and desk.board.header == "NEED YOU 1")
-			var key := "conv:local:solar"
-			cues = desk.stations[desk.seating.location(key).y - 1].cues
-			loader.user.global_position = desk.desk_for_agent(key).to_global(Vector3.BACK * 1.5)
-			desk.board.move(2)
-			desk.board.activate()
-			assert(cues.pose == &"done-unseen" and desk.board.news.contains("SHIPPED"))
-			print("called")
-			await create_timer(0.1).timeout
-			for i in 2:
-				session.focus(key)
-				session.focus("")
-			await create_timer(0.3).timeout
-			assert(cues.pose == &"done-unseen", "403 does not imply seen")
-			print("other-client")
-			while cues.pose != &"idle":
-				await process_frame
+		"hc-preview":
+			await _hc_preview(session, desk, notice)
 		"reconnect":
 			assert(cues.steam)
 			print("advance")
@@ -55,3 +51,51 @@ func _run() -> void:
 	process_frame.disconnect(session.link.poll)
 	session.link.stop()
 	quit()
+
+
+func _hc_preview(session: SessionState, desk: Loader.DeskBinder, notice: Notice) -> void:
+	const KEY := "conv:local:t3"
+	const OTHER := "conv:remote:t3"
+	assert(_row(session, KEY).has("previewStamp"), "hc seats need a preview stamp")
+	while not desk._previews.has(KEY) or desk._previews[KEY].work.get("steps", []) != ["Checking the clock"]:
+		await process_frame
+	var cues := desk.stations[desk.seating.location(KEY).y - 1].cues
+	assert(cues.steam and desk._previews[KEY].reply.is_empty())
+	assert(not _row(session, OTHER).get("finishSeen", false))
+	print("hc:finish-status")
+	while session.mirror.agents[KEY].attention == "working":
+		await process_frame
+	assert(not notice._card.visible and cues.pose == &"idle", "status before turn isn't a new finish")
+	print("hc:finish-turn")
+	while not notice._card.visible:
+		await process_frame
+	assert(notice._reply.text == "The clock is set." and cues.pose == &"done-unseen")
+	assert(desk.finish_reply(KEY, desk.finish_token(KEY)) == notice._reply.text)
+	desk.share_seen(KEY)
+	while not _row(session, KEY).get("finishSeen", false):
+		await process_frame
+	assert(cues.pose == &"idle" and not notice._card.visible)
+	assert(not _row(session, OTHER).get("finishSeen", false), "marks are scoped to the machine")
+	print("hc:replace-labels")
+	while _row(session, KEY).get("modelLabel") != "Label changed":
+		await process_frame
+	assert(session.mirror.agents[KEY].finishSeen and not notice._card.visible)
+	print("hc:next-finish")
+	while not notice._card.visible:
+		await process_frame
+	assert(cues.pose == &"done-unseen" and notice._reply.text == "The fallback is clean.")
+	assert(desk.finish_reply(KEY, desk.finish_token(KEY)) == notice._reply.text)
+	print("hc:seen-by-herdr")
+	while _finish_id(_row(session, KEY)) != 4:
+		await process_frame
+	assert(session.mirror.agents[KEY].finishSeen and cues.pose == &"idle" and not notice._card.visible)
+	print("hc:verified")
+
+
+func _row(session: SessionState, key: String) -> Dictionary:
+	return session.mirror.agents[key]
+
+
+func _finish_id(row: Dictionary) -> Variant:
+	var finish: Dictionary = row.get("finish", {})
+	return finish.get("id")
