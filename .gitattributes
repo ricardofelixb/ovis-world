@@ -1,5 +1,8 @@
 * text=auto eol=lf
 
+companion/vendor/ghostty-wasm/** linguist-vendored
+*.wasm binary
+
 *.blend filter=lfs diff=lfs merge=lfs -text
 *.glb filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text

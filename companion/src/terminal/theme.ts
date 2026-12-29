@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import type { newEngine } from "../ovis/ghostty";
+import type { newEngine } from "./ghostty";
 import { omarchyThemePaths } from "../platform/config";
 
 export const OMARCHY_COLOR_KEYS = [
