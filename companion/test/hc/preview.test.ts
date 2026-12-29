@@ -32,7 +32,7 @@ async function withPreview(run: (fixture: {
     const client = await connectHc({ kind: "socket", path: hc.path }, owner.signal);
     const frames: Record<string, unknown>[] = [];
     const preview = hcPreviews(() => ({ client, roster }), frame => frames.push(frame), owner.signal, () => model);
-    await run({ read: (pane = "t1") => preview({ id: "read", agent_key: `conv:remote:${pane}` }), frames,
+    await run({ read: (pane = "t1") => preview({ id: "read", agent_key: `conv:hc:remote:${pane}` }), frames,
       calls: hc.calls, screen: value => { text = value; }, dropDuringRead: () => { drop = true; } });
   } finally {
     owner.abort();

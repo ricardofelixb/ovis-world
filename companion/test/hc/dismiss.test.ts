@@ -32,7 +32,7 @@ test.each(["unchanged", "resting", "restarted", "replaced in roster", "wrong add
   const signal = AbortSignal.timeout(2000);
   const client = await connectHc({ kind: "socket", path: hc.path }, signal);
   try {
-    const agent = world.agents["conv:sky:t7"]!;
+    const agent = world.agents["conv:hc:sky:t7"]!;
     const actions = hcHire(() => ({ client, roster }), () => world);
     expect(await actions.dismiss(signal, agent, () => world.agents[agent.key]?.terminalId === agent.terminalId)).toBe(
       closed ? "closed" : ["lost", "unavailable"].includes(scenario) ? "unknown" : "unavailable");

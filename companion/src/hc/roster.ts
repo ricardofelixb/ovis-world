@@ -113,10 +113,13 @@ export class HcRoster {
   private readonly direct: Link;
 
   constructor(id: string, name: string, private readonly publish: Publish) {
-    this.direct = { id: id === "__proto__" ? `hc:${id}` : id, name, state: "connected" };
+    this.direct = { id: id === name || id === "__proto__" ? `hc:${id}` : id, name, state: "connected" };
   }
 
-  private remoteId(prefix: string) { return prefix === this.direct.id || prefix === "__proto__" ? `hc:${prefix}` : prefix; }
+  private remoteId(prefix: string) {
+    const id = `hc:${prefix}`;
+    return id === this.direct.id ? `hc:${id}` : id;
+  }
 
   private location(address: string) {
     const slash = address.indexOf("/");

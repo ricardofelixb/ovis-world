@@ -8,7 +8,7 @@ import { fakeHc, rpc } from "../fake-hc";
 import { speech as wav } from "../voice/fake-engine";
 import { stubEngine, until } from "../voice/fake-engine";
 
-const key = "conv:remote:t1", address = "remote/t1", prompt = "How do the dials work?";
+const key = "conv:hc:remote:t1", address = "remote/t1", prompt = "How do the dials work?";
 
 async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: number) {
   const owner = new AbortController();

@@ -6,7 +6,7 @@ import { emptyWorld, reduce, type WorldEvent } from "../../src/model";
 import { fakeHc, rpc, rpcError } from "../fake-hc";
 import { stubEngine, until } from "../voice/fake-engine";
 
-const key = "conv:remote:t1", other = "conv:remote:t2", sleeping = "conv:remote:t3";
+const key = "conv:hc:remote:t1", other = "conv:hc:remote:t2", sleeping = "conv:hc:remote:t3";
 const changed = "Agent changed or unavailable. Check the desk.";
 const blocked = "Resolve the prompt at the desk first.";
 const unconfirmed = "Couldn't confirm delivery. Check the desk before resending.";
