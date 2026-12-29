@@ -83,11 +83,14 @@ test("watches only visible hc checkouts, pages locally and validates held and mi
     watch([local, peer, { ...peer, workspace_id: "guessed" }]);
     await until(() => board("peer") && board("local"), 1000);
     expect(fake.calls.slice(1).map(r => [params(r)?.on, params(r)?.cwd])).toEqual([[undefined, "/local/checkout"], ["peer", "/remote/checkout"]]);
-    expect(board("peer")).toMatchObject({ page: 0, pages: 2, more: 1, cards: Array.from({ length: 8 }, (_, i) => expect.objectContaining({ number: 9 - i, full: true })) });
-    expect(board("local")).toMatchObject({ cards: [expect.objectContaining({ title: "Local" })] });
-    const card = (board("peer")!.cards as { id: string }[])[0]!.id;
+    const cards = (machine: string) => board(machine)?.cards as { id: string; number: number; full: boolean; title: string }[];
+    expect(board("peer")).toMatchObject({ page: 0, pages: 2, more: 1 });
+    expect(cards("peer").map(({ number, full }) => [number, full])).toEqual(Array.from({ length: 8 }, (_, i) => [9 - i, true]));
+    expect(cards("local").map(({ title }) => title)).toEqual(["Local"]);
+    const card = cards("peer")[0]!.id;
     watch([{ ...peer, page: 1 } as typeof peer]);
-    expect(board("peer")).toMatchObject({ page: 1, cards: [expect.objectContaining({ number: 1 })] });
+    expect(board("peer")?.page).toBe(1);
+    expect(cards("peer").map(({ number }) => number)).toEqual([1]);
     const open = (id: string, card_id = card) => request({ type: "prs.open", id, card_id, ...peer, full: true });
     open("wrong-page");
     expect(fake.calls).toHaveLength(3);
