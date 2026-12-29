@@ -22,8 +22,7 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
     const scope = connection();
     const terminal = () => {
       if (!scope || scope.client !== connection()?.client) return;
-      const record = scope.roster.terminal(agent.machineId, agent.paneId);
-      if (record && agent.terminalId === `${agent.paneId}:${record.created_ms}`) return record;
+      return scope.roster.terminalFor(agent);
     };
     let current: View | undefined;
     let observed: TerminalGrid | undefined;

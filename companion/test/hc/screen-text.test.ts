@@ -3,10 +3,10 @@ import { lastAnswer } from "../../src/hc/screen-text";
 
 for (const [harness, expected] of [
   ["pi", "The lantern is lit.\n\nTake the east path."],
-  ["antigravity", "The moon is\nquiet tonight.".replace("\n", " ")],
+  ["antigravity", "The moon is quiet tonight."],
   ["claude", "Three seeds sprouted."],
   ["codex", "The pond is clear."],
-]) {
+] as const) {
   test(`${harness}: extract the last visible answer`, async () => {
     const screen = await Bun.file(import.meta.dir + `/screens/${harness}.txt`).text();
     expect(lastAnswer(screen)).toBe(expected);

@@ -309,13 +309,14 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     ...(row.resting ? statusOf("idle", false) : statusOf(row.status, pending, row.turn, row.labels)),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
-    capabilities: readOnly ? { send: false, view: !!machine.observeAck, seen: false, speak: false, dictate: false } : {
+    capabilities: readOnly ? { send: false, view: !!machine.observeAck, seen: !!target, reply_final: !!target && !!reader, speak: false, dictate: false } : {
       send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
       reply_final: !!reader,
       speak: !!machine.speechInstalled, dictate: !!machine.voiceConfigured,
     },
   };
+  if (readOnly) return previous?.terminalId === terminalId ? retainSeen(agent, previous) : agent;
   if (row.resting) return agent;
   if (seenTurnOf(row.labels) === null) return same ? retainSeen(agent, previous) : agent;
   if (row.status === "idle" || row.status === "done") agent.restFromLabel = true;
@@ -361,7 +362,7 @@ function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
   };
 }
 
-function replaceRoster(model: WorldModel, machine: MachineRoster, at: number, readOnly: boolean) {
+function replaceRoster(model: WorldModel, machine: MachineRoster, at: number, readOnly: boolean, previous = model.agents) {
   const { id, name, state } = machine;
   const online = state === "connected";
   model.machines[id] = {
@@ -369,7 +370,7 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number, re
     ...(machine.terminalMirror && { terminalMirror: true }),
     attention: "unknown", workspaces: {},
   };
-  const next = online ? machine.rows.map(row => agentOf(machine, row, model.agents, readOnly)) : [];
+  const next = online ? machine.rows.map(row => agentOf(machine, row, previous, readOnly)) : [];
   const present = new Set(next.map(agent => agent.key));
   for (const agent of Object.values(model.agents)) {
     if (agent.machineId !== id || present.has(agent.key)) continue;
@@ -495,7 +496,7 @@ export function reduce(before: WorldModel, ev: OvisEvent, { readOnly = false } =
           if (offline.has(agent.machineId)) model.agents[agent.key] = agent;
         }
       }
-      for (const machine of machines) replaceRoster(model, machine, ev.at, readOnly);
+      for (const machine of machines) replaceRoster(model, machine, ev.at, readOnly, readOnly ? before.agents : model.agents);
       if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
     } else if (ev.kind === "voice") {
       for (const a of Object.values(model.agents)) {

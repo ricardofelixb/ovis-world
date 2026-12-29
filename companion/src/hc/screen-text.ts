@@ -13,6 +13,8 @@ export function cleanLine(line: string): string {
   return hasCredential(clean) ? "" : clean;
 }
 
+export const statusText = (value?: string | null) => value?.split(/\r?\n/).map(cleanLine).filter(Boolean).join(" ") ?? "";
+
 export const clipPreview = (text: string) => text.slice(0, 520).replace(/\p{Cs}/gu, "").trimEnd();
 
 export function lastAnswer(screen: string, prompt?: string) {
