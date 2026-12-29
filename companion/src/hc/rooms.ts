@@ -75,13 +75,9 @@ export function roomOf({ address, labels, cwd }: { address: string; labels?: Rea
   const tab = idOf(labels?.["herdr.tab"]);
   const id = space && spaceWorkspaceId(space);
   const room = doc?.terminals.get(address) ?? (id ? doc?.spaces.get(id) : tab ? doc?.tabs.get(tab) : undefined);
-  const workspaceId = room?.id ?? id;
-  const cwdName = folderName(cwd);
-  if (workspaceId) return {
-    id: workspaceId,
-    name: room?.name ?? displayName(labels?.["ovis.workspace"]) ?? displayName(labels?.where?.split(" / ", 1)[0])
-      ?? folderName(room?.folder) ?? cwdName ?? displayName(room?.space ?? space),
-  };
-  const hash = createHash("sha256").update(cwd).digest("hex").slice(0, 16);
-  return { id: `folder-${hash}`, name: cwdName };
+  const workspaceId = room?.id ?? id ?? `folder-${createHash("sha256").update(cwd).digest("hex").slice(0, 16)}`;
+  const name = [room?.name, displayName(labels?.["ovis.workspace"]), displayName(labels?.where?.split(" / ", 1)[0]),
+    folderName(room?.folder), folderName(cwd), displayName(room?.space ?? space)]
+    .find(candidate => candidate && candidate !== workspaceId);
+  return { id: workspaceId, name };
 }
