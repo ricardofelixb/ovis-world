@@ -10,7 +10,13 @@ const cd = `into() { case "$1" in -*) set -- "./$1";; esac; CDPATH= cd -P -- "$1
 const probe = `${cd}
 if [ -n "$1" ]; then into "$1" || exit 1; printf '%s\\0' "$PWD"; fi
 shift
-for cmd do if command -v "$cmd" >/dev/null 2>&1; then printf '%s\\0' "$cmd"; fi; done`;
+for cmd do
+  path=$(command -v "$cmd") || path=
+  if [ ! -f "$path" ] || [ ! -x "$path" ]; then path=; fi
+  printf '%s\\0' "$path"
+done`;
+// A bare name would let an hc template override the selected executable.
+const executablePath = (path: unknown): path is string => validPath(path) && /^(?:[a-z]:)?\//i.test(path);
 const MAX_DIRS = 500;
 const list = `${cd}
 into "\${1:-$HOME}" && [ -r . ] && [ -x . ] || exit 1
@@ -79,7 +85,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
           return {
             id, name: sanitizeText(machine.name, 64) || "Machine",
             workspaces: rooms(scope.roster, world(), id).map(({ id, name }) => ({ id, name })),
-            agents: agents.filter(a => commands.includes(a.command)).map(({ kind, label }) => ({ kind, label })),
+            agents: agents.filter((_, i) => executablePath(commands[i])).map(({ kind, label }) => ({ kind, label })),
           };
         } catch { return null; }
       }));
@@ -112,24 +118,26 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       if (id !== undefined && (!room?.cwd || !selection.workspaces.some(w => w.id === id))) return { status: "unavailable" };
       const folder = "cwd" in request ? request.cwd : room!.cwd!;
       const space = room?.space;
-      let cwd: string;
+      let cwd: string, executable: string;
       try {
         // Recheck the selected directory and harness on that machine, just before launching.
         const checked = await exec(scope, machine.on, probe, [folder, agent.command], signal);
         if (!checked || !connected(scope, machine_id) || signal.aborted) return { status: "unavailable" };
-        if (!validPath(checked[0]) || !checked.includes(agent.command, 1)) return { status: "failed" };
+        const [resolvedFolder, path] = checked;
+        if (!validPath(resolvedFolder) || !executablePath(path)) return { status: "failed" };
         if (room) {
           const refreshed = currentRoom();
           if (refreshed?.cwd !== folder || refreshed.space !== space) return { status: "unavailable" };
         }
-        cwd = room ? folder : checked[0];
+        cwd = room ? folder : resolvedFolder;
+        executable = path;
       } catch { return { status: "unavailable" }; }
 
       const unknown = { status: "unknown", ...(first_message && { message_state: "unknown" }) };
       let terminal: Terminal;
       try {
         terminal = await scope.client.call<Terminal>("terminal.run", {
-          on: machine.on, argv: kind === "codex" ? [agent.command, "--no-daemon"] : [agent.command], cwd, no_parent: true,
+          on: machine.on, argv: kind === "codex" ? [executable, "--no-daemon"] : [executable], cwd, no_parent: true,
           ...(space && { labels: { "herdr.space": space } }),
         }, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       } catch (error) { return runFailed(error) ? { status: "failed" } : unknown; }

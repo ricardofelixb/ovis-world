@@ -10,6 +10,7 @@ const lead = (address: string): Terminal => ({ address, argv: ["pi"], state: "li
 const exec = (output: string, code = 0) => ({ code, timed_out: false, truncated: false, stdout: Buffer.from(output).toString("base64") });
 const room = { machine_id: "remote", workspace_id: "lab", kind: "codex", first_message: "Set the clock" };
 const folder = { machine_id: "remote", cwd: "/home/user/o'neil; $HOME", kind: "pi" };
+const codexPath = "/opt/agent tools/codex", piPath = "/usr/local/bin/pi";
 
 async function fixture(run: (f: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
   const f = await setup();
@@ -26,7 +27,8 @@ async function setup() {
       if (!p.on) return true; // The catalog must not wait indefinitely for this machine.
       const output = listing
         ? [folder.cwd, "/home/user", "/home/user", ...Array.from({ length: 501 }, (_, n) => `sub${n}`), ""].join("\0")
-        : `${path ? path + "\0" : ""}${state.installed ? "codex\0pi\0" : "pi\0"}`;
+        : `${path ? path + "\0" : ""}${p.argv.slice(5).map(cmd =>
+          (cmd === "codex" && state.installed ? codexPath : cmd === "pi" ? piPath : "") + "\0").join("")}`;
       peer.write(rpc(id, exec(output, state.folderError ? 1 : 0)));
     } else if (method === "terminal.run") {
       if (state.run === "lost") peer.destroy();
@@ -75,7 +77,7 @@ test("catalog probes connected machines, retains responders, and browses with on
 test("hire qualifies the remote address, uses the space folder, and sends one assignment", () => fixture(async f => {
   expect(await f.actions.hire(f.signal, await f.offered(), room)).toEqual({ status: "started", machine_id: "remote",
     workspace_id: "lab", pane_id: "t9", kind: "codex", message_state: "sent" });
-  expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: ["codex", "--no-daemon"], cwd: "/shared/lab",
+  expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: [codexPath, "--no-daemon"], cwd: "/shared/lab",
     no_parent: true, labels: { "herdr.space": "lab" } }]);
   expect(f.calls("terminal.wait")).toEqual([{ terminal: "remote/t9", timeout: 60 }]);
   expect(f.calls("terminal.send")).toEqual([{ terminal: "remote/t9", text: room.first_message, if: "idle" }]);
@@ -91,7 +93,7 @@ test("a done agent can receive an assignment at a lettered native address", () =
 test("a new folder uses the roster's folder id and no layout label", () => fixture(async f => {
   expect(await f.actions.hire(f.signal, await f.offered(), folder)).toMatchObject({ status: "started", kind: "pi", pane_id: "t9",
     workspace_id: roomOf({ ...lead("remote/t9"), cwd: folder.cwd }).id });
-  expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: ["pi"], cwd: folder.cwd, no_parent: true }]);
+  expect(f.calls("terminal.run")).toEqual([{ on: "remote", argv: [piPath], cwd: folder.cwd, no_parent: true }]);
   expect(f.calls("terminal.wait")).toEqual([]);
 }));
 
