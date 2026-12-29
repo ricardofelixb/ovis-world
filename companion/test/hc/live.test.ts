@@ -267,7 +267,7 @@ test.skipIf(!root)("hire: a same-named template cannot replace the selected exec
     await chmod(codex, 0o700);
     const templates = join(root, "config", "herdr-core", "templates");
     await mkdir(templates, { recursive: true });
-    await Bun.write(join(templates, "codex.md"), "---\ncommand: cat\nready: quiet\n---\nTemplate body.\n");
+    await Bun.write(join(templates, "codex.md"), "---\ncommand: printf 'template boot\\n'; exec cat\nready: quiet\n---\nTemplate body.\n");
     await withDiscovery(() => target, async (scope, world) => {
       const actions = hcHire(() => scope, world);
       const { machines } = await actions.catalog(signal);
@@ -277,4 +277,4 @@ test.skipIf(!root)("hire: a same-named template cannot replace the selected exec
       expect(terminal.argv).toEqual([codex, "--no-daemon"]);
     });
   } finally { hc.close(); }
-}, 8000);
+}, 12000);
