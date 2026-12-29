@@ -150,7 +150,7 @@ func test_dismiss_card_confirm_receipt_errors_and_revalidation() -> void:
 	var expected_messages := {
 		"denied":"Permission denied",
 		"unavailable":"Agent is no longer there",
-		"unknown":"Could not confirm close — check Ovis",
+		"unknown":"Could not confirm dismissal. Check the terminal.",
 		"failed":"Could not close agent",
 	}
 	var prev_id := str(req.id)
@@ -283,7 +283,7 @@ func test_dismiss_card_enter_confirm_and_in_flight_link_loss() -> void:
 	# Link drop while waiting for receipt transitions to unknown error and re-enables Cancel.
 	peer.state = Peer.State.RECONNECTING
 	check(card.visible, "link drop while sending keeps card open with unknown error")
-	check(_visible_labels(card).has("Could not confirm close — check Ovis"), "link drop shows unknown status")
+	check(_visible_labels(card).has("Could not confirm dismissal. Check the terminal."), "link drop shows unknown status")
 	var cancel_btn := _find_button(card, "Cancel")
 	var dismiss_btn := _find_button(card, "Dismiss")
 	check(not cancel_btn.disabled and dismiss_btn.disabled, "Cancel enabled and Dismiss disabled after link drop")

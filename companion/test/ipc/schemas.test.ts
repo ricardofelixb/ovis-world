@@ -88,7 +88,7 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   for (const invalid of [
     { workspace_id: "w" }, { args: [] }, { env: {} }, { first_message_connection: "c" },
     { cwd: "" }, { cwd: "   " }, { cwd: "/tmp\n" }, { cwd: "x".repeat(4097) },
-    { label: "" }, { label: "   " }, { label: "a\nb" }, { label: "x".repeat(81) },
+    { label: "No longer accepted" },
     { first_message: " " }, { first_message: "x\x1b" },
   ]) {
     expect(validate({ ...createWs, ...invalid })).toBeFalse();
@@ -98,7 +98,10 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     expect(validate({ ...result, [field]: undefined })).toBeFalse();
   }
   expect(validate({ ...result, first_message: "private" })).toBeFalse();
-  expect(validate({ ...result, message_state: "sent" })).toBeFalse();
+  for (const message_state of ["sent", "queued", "held", "failed", "unknown"]) {
+    expect(validate({ ...result, message_state })).toBeTrue();
+  }
+  expect(validate({ ...result, message_state: "delivered" })).toBeFalse();
   expect(validate({ v: 1, type: "hire.result", id: "a", status: "unknown" })).toBeTrue();
   const dismiss = frame("agent.dismiss");
   expect(dismiss).toBeDefined();

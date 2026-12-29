@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type MachineRoster, type OvisEvent, type RosterRow } from "../model";
+import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type AgentRecord, type MachineRoster, type OvisEvent, type RosterRow } from "../model";
+import { statusText } from "./screen-text";
 import { agentKind, agentLabel } from "./agents";
 import { roomOf, type RoomDocument } from "./rooms";
 
@@ -35,28 +36,36 @@ export type TerminalEvent = { seq: number; type: string; terminal?: string; data
 
 type Link = Omit<MachineRoster, "rows">;
 type Documents = Map<string | undefined, RoomDocument>;
+type TrackedTerminal = Terminal & { advanced?: boolean; pendingTurn?: boolean };
+const statusWord = (terminal: Terminal) => terminal.status?.state ?? Object.values(terminal.records ?? {})[0]?.state ?? "unknown";
+const atRest = (word: string) => word === "idle" || word === "done";
+const binding = (pane: string, terminal: Terminal) => `${pane}:${terminal.created_ms}`;
 const now = () => Math.floor(performance.now());
 const lost = (terminal: Terminal) => terminal.state === "live" && terminal.pid == null && !!terminal.reason;
+export const isLiveTerminal = (terminal: Terminal) => terminal.state === "live" && !lost(terminal);
 const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
   || !!terminal.foreground?.argv.some(arg => arg.split(/[\\/]/).at(-1) === "alma-rest.sh");
 
-function row(machineId: string, paneId: string, terminal: Terminal, doc: RoomDocument | undefined,
+function row(machineId: string, paneId: string, terminal: TrackedTerminal, doc: RoomDocument | undefined,
   kind: string, resting: boolean): RosterRow {
   const { status, labels } = terminal;
   const room = roomOf({ address: paneId, cwd: terminal.cwd, labels }, doc);
-  const terminalId = `${paneId}:${terminal.created_ms}`;
-  const word = status?.state ?? Object.values(terminal.records ?? {})[0]?.state ?? "unknown";
-  const snippet = resting ? "Sleeping" : sanitizeSnippet(status?.msg)
-    ?? paneSnippet({ terminal_title: status?.title }) ?? paneSnippet({ terminal_title: terminal.title });
+  const terminalId = binding(paneId, terminal);
+  const word = statusWord(terminal);
+  const settling = atRest(word) && terminal.pendingTurn;
+  const shown = resting || settling ? "idle" : word === "error" ? "blocked" : word === "idle" && terminal.advanced ? "done" : word;
+  const snippet = resting ? "Sleeping" : sanitizeSnippet(statusText(status?.msg))
+    ?? paneSnippet({ terminal_title: statusText(status?.title) }) ?? paneSnippet({ terminal_title: statusText(terminal.title) });
   const context = labels?.["agent.context"]?.trim();
   const seen = labels?.["herdr.seen"];
   return {
     paneId, terminalId, conversationId: paneId, workspaceId: room.id, workspaceLabel: room.name, tabId: paneId,
-    agent: kind, label: agentLabel(kind), status: resting ? "idle" : word === "error" ? "blocked" : word,
+    previewStamp: terminalId,
+    agent: kind, label: agentLabel(kind), status: shown,
     ...(resting && { resting: true }), snippet, modelLabel: labels?.["agent.model"],
     contextPercent: context ? sanitizeContextPercent(Number(context)) : undefined,
     effort: labels?.["agent.effort"], quota: labels?.["agent.quota"],
-    ...(seen !== undefined && { labels: { "herdr.seen": seen } }),
+    ...(!settling && seen !== undefined && { labels: { "herdr.seen": seen } }),
     target: { machineId, paneId, binding: terminalId }, targetRefusal: null, session: null,
     turn: terminal.turn, finish_id: terminal.turn, finish_epoch: String(terminal.created_ms),
     changed_at: terminal.status_ms ?? undefined,
@@ -94,7 +103,7 @@ function inheritRooms(rows: RosterRow[]) {
 
 export class HcRoster {
   private seq = -1;
-  private terminals = new Map<string, Terminal>();
+  private terminals = new Map<string, TrackedTerminal>();
   private links = new Map<string, Link>();
   private published = new Map<string, MachineRoster>();
   private seated = new Map<string, string>();
@@ -116,15 +125,26 @@ export class HcRoster {
   }
 
   terminal(machineId: string, paneId: string): Terminal | undefined {
-    if (this.links.get(machineId)?.state !== "connected") return;
-    const address = machineId === this.direct.id ? paneId : `${machineId.replace(/^hc:/, "")}/${paneId}`;
+    const machine = this.hireMachine(machineId);
+    if (!machine) return;
+    const address = machine.on === undefined ? paneId : `${machine.on}/${paneId}`;
     const terminal = this.terminals.get(address);
-    if (terminal?.state === "live" && !lost(terminal)) return terminal;
+    if (terminal && isLiveTerminal(terminal)) return terminal;
+  }
+
+  terminalFor(agent: Pick<AgentRecord, "machineId" | "paneId" | "terminalId" | "target">): Terminal | undefined {
+    const { machineId, paneId, terminalId, target } = agent;
+    const terminal = this.terminal(machineId, paneId);
+    if (terminal && target?.binding === terminalId && binding(paneId, terminal) === terminalId) return terminal;
   }
 
   private replace({ seq, terminals }: TerminalSnapshot) {
     this.seq = seq;
-    this.terminals = new Map(terminals.map(terminal => [terminal.address, terminal]));
+    this.terminals = new Map(terminals.map(terminal => {
+      const previous = this.terminals.get(terminal.address);
+      const advanced = previous?.created_ms === terminal.created_ms && !!(previous.advanced || (terminal.turn ?? 0) > (previous.turn ?? 0));
+      return [terminal.address, { ...terminal, advanced }];
+    }));
   }
 
   start(snapshot: TerminalSnapshot, machines: Machine[], documents: Documents = new Map()) {
@@ -149,6 +169,13 @@ export class HcRoster {
 
   hasConnectedMachine(on?: string) {
     return this.links.get(on === undefined ? this.direct.id : this.remoteId(on))?.state === "connected";
+  }
+
+  hireMachine(id: string) {
+    const link = this.links.get(id);
+    if (link?.state !== "connected") return;
+    const on = id === this.direct.id ? undefined : link.name;
+    return { on, name: link.name, spaces: this.documents.get(on)?.spaces };
   }
 
   updateDocument(on: string | undefined, document: RoomDocument) {
@@ -273,7 +300,7 @@ export class HcRoster {
     // Dismiss only the published seat for this terminal, not a later occupant.
     const terminalId = this.seated.get(address);
     this.seated.delete(address);
-    if (terminalId === `${paneId}:${previous.created_ms}` && this.links.get(machineId)?.state === "connected") {
+    if (terminalId === binding(paneId, previous) && this.links.get(machineId)?.state === "connected") {
       this.publish({ kind: "dismiss", key: `conv:${machineId}:${paneId}`, machineId, paneId, terminalId, at: now(), ...(closed && { closed: true }) });
     }
   }
@@ -298,9 +325,15 @@ export class HcRoster {
       } else if (type === "lost") {
         this.terminals.set(address, { ...previous, ...data as Partial<Terminal>, pid: null, foreground: null });
       } else if (type === "turn") {
-        this.terminals.set(address, { ...previous, turn: (data as { turn: number }).turn });
-      } else if (["status", "keep", "title", "labels", "size"].includes(type)) {
-        this.terminals.set(address, { ...previous, ...data as Partial<Terminal> });
+        const { turn } = data as { turn: number };
+        this.terminals.set(address, { ...previous, turn, pendingTurn: false, advanced: previous.advanced || turn > (previous.turn ?? 0) });
+      } else if (type === "labels") {
+        this.terminals.set(address, { ...previous, labels: (data as Pick<Terminal, "labels">).labels });
+      } else if (["status", "keep", "title", "size"].includes(type)) {
+        const current = { ...previous, ...data as Partial<Terminal> };
+        // Core reports status before it advances the turn. Don't show the old finish again.
+        if (type === "status" && statusWord(previous) === "working" && atRest(statusWord(current))) current.pendingTurn = true;
+        this.terminals.set(address, current);
       } else return;
     } else return;
     if (!this.links.has(machineId)) return;

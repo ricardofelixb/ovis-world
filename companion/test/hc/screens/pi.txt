@@ -1,0 +1,13 @@
+› Look around
+
+• Checking the sign
+✓ Read sign
+
+• The lantern is
+  lit.
+
+  Take the east path.
+╭────────────────────╮
+│                    │
+╰────────────────────╯
+ pi  12%

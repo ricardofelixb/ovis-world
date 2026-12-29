@@ -7,10 +7,15 @@ import { startIpc, type DeskAction } from "./ipc/server";
 import { usageReader } from "./ipc/usage";
 import { voiceControl } from "./ipc/voices";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
+import { seenFinishBody, seenFinishKey } from "./model/status";
 import { discover } from "./ovis/discovery";
 import { discoverHc } from "./hc/discovery";
+import { hcHire } from "./hc/hire";
+import { hcPreviews } from "./hc/preview";
 import { hcDesk, type HcTerminals } from "./hc/terminal";
 import { ovisDesk } from "./ovis/desk";
+import { ovisDismiss } from "./ovis/dismiss";
+import { ovisHire } from "./ovis/hire";
 import { worldSettings } from "./platform/config";
 import { hcTarget } from "./platform/hc";
 import { deskActivity } from "./ovis/activity";
@@ -48,7 +53,8 @@ let voices: ReturnType<typeof voiceControl> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let focusedKey: string | null = null;
-let preview: ReturnType<typeof deskPreviews> | undefined;
+let preview: ReturnType<typeof hcPreviews> | undefined;
+let localSeen: ((key: string, finish: unknown) => void) | undefined;
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
 const ipc = startIpc((send, signal, blocked, binary) => {
   let hc: HcTerminals | undefined;
@@ -56,12 +62,14 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     if (frame.type === "terminal.state") card?.sync();
     send(frame);
   }, blocked, binary);
-  if (config) preview = deskPreviews(config, send, signal, () => world);
+  const ovisPreview = config && deskPreviews(config, send, signal, () => world);
+  preview = useOvis ? ovisPreview || undefined : hcPreviews(() => hc, send, signal, () => world);
   const activity = config && deskActivity(config, send, signal, () => world, (key, kind) => {
-    preview?.notify(key);
+    ovisPreview && ovisPreview.notify(key);
     card?.notify(key, kind);
   }, () => card?.speechWatch());
-  hire = hireDesk(config, send, signal, () => world);
+  const hcAgents = !useOvis ? hcHire(() => hc, () => world) : null;
+  hire = hireDesk(config ? ovisHire(config, () => world) : hcAgents, send, signal);
   notes = notebook(config, send, signal);
   usage = usageReader(config, send, signal);
   if (config) pulls = pullBoards(config, send, signal, () => world);
@@ -85,10 +93,16 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     card?.sync();
     activity?.();
   }
-  dismiss = dismissAgent(config, send, signal, () => world, publish);
+  if (!useOvis) localSeen = (key, raw) => {
+    const agent = world.agents[key], request = seenFinishBody(raw), finish = agent?.finish;
+    if (!hc || !agent?.capabilities.seen || agent.attention !== "done" || !request || !finish || request.id !== finish.id
+      || seenFinishKey(request) !== seenFinishKey(finish) || !hc.roster.terminalFor(agent)) return;
+    publish({ kind: "seen", at: Math.floor(performance.now()), finishes: [finish] });
+  };
+  dismiss = dismissAgent(config ? ovisDismiss(config) : hcAgents?.dismiss ?? null, send, signal, () => world, publish);
   const sample = voicePreview(engine, signal, send, binary);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
-    preview?.shared, () => activity?.());
+    ovisPreview ? ovisPreview.shared : undefined, () => activity?.());
   deskAction = card?.action ?? (msg => {
     if (!useOvis) switch (msg.type) {
       case "terminal.begin": case "terminal.end": case "terminal.key": case "terminal.wheel": case "terminal.resize": case "terminal.scroll":
@@ -126,7 +140,10 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   focusedKey = key;
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish),
+}, (key, finish) => {
+  if (localSeen) localSeen(key, finish);
+  else seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish);
+},
 msg => deskAction?.(msg), msg => hire?.(msg), msg => dismiss?.(msg),
 msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg => voices?.action(msg), msg => files?.(msg),
 msg => void notes?.(msg));

@@ -3,10 +3,11 @@ extends CanvasLayer
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const UNKNOWN := "Start unknown. Check Ovis before hiring again."
+const UNKNOWN := "Start unknown. Check the desk before hiring again."
+const WAITING := "Waiting for confirmation of your previous hire."
 const NEW_WORKSPACE := &"__new_workspace__"
-const STATES := {"held":"Ovis held the assignment for review.", "queued":"Ovis queued the assignment.",
-	"failed":"The assignment failed. Check Ovis."}
+const STATES := {"sent":"Assignment sent.", "held":"Assignment held for review.", "queued":"Assignment queued.",
+	"failed":"The assignment failed."}
 enum Phase { CLOSED, LOADING, CHOOSING, SENDING }
 
 static var _serial := 0
@@ -20,7 +21,6 @@ var _id := ""
 var _confirmed := {}
 var _assigned := false
 var _direct_new := false
-var _confirm_new_workspace := false
 var _dir_request_id := ""
 var _dir_loaded := false
 var _dir_path := ""
@@ -49,7 +49,6 @@ var _open_btn := Button.new()
 var _filter_input := LineEdit.new()
 var _folder_list := ItemList.new()
 var _dir_status := Label.new()
-var _workspace_name := LineEdit.new()
 var _agent := OptionButton.new()
 var _task := LineEdit.new()
 var _hire := Button.new()
@@ -68,7 +67,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	add_child(_timeout)
 	_timeout.one_shot = true
 	_timeout.timeout.connect(func() -> void:
-		_finish(UNKNOWN if _phase == Phase.SENDING else "Ovis did not return options in time."))
+		_finish(UNKNOWN if _phase == Phase.SENDING else "Could not load hire options in time."))
 	_folder_box.add_child(_dir_timeout)
 	_dir_timeout.one_shot = true
 	_dir_timeout.timeout.connect(_on_dir_timeout)
@@ -87,7 +86,6 @@ func setup(session: SessionState, binder: Binder) -> void:
 		if button == MOUSE_BUTTON_LEFT:
 			_activate_folder(index))
 	_folder_list.item_activated.connect(_activate_folder)
-	_workspace_name.text_changed.connect(func(_text: String) -> void: _update())
 	_agent.item_selected.connect(_update)
 	_task.text_changed.connect(func(_text: String) -> void: _update())
 	_hire.pressed.connect(_confirm)
@@ -98,7 +96,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 
 func open(stamp: Array) -> void:
 	if _phase == Phase.SENDING:
-		_flash("Waiting for Ovis to confirm your previous hire.")
+		_flash(WAITING)
 		return
 	_floor = stamp[0]
 	_desk = stamp[1]
@@ -114,7 +112,7 @@ func open(stamp: Array) -> void:
 
 func open_new_workspace(machine_id: String) -> void:
 	if _phase == Phase.SENDING:
-		_flash("Waiting for Ovis to confirm your previous hire.")
+		_flash(WAITING)
 		return
 	_floor = 0
 	_desk = 0
@@ -132,7 +130,7 @@ func _start_open() -> void:
 	_subtitle.hide()
 	_notice.hide()
 	show()
-	_wait("Checking Ovis for available agents…")
+	_wait("Checking for available agents…")
 	_request(Phase.LOADING, {"type":"hire.options"})
 
 
@@ -156,7 +154,7 @@ func revalidate() -> void:
 func close() -> void:
 	for picker: OptionButton in [_workspace, _agent]:
 		picker.get_popup().hide()
-	for edit: LineEdit in [_path_input, _filter_input, _workspace_name, _task]:
+	for edit: LineEdit in [_path_input, _filter_input, _task]:
 		edit.get_menu().hide()
 	_task.text = ""
 	_reset_folder_picker()
@@ -177,7 +175,6 @@ func _reset_folder_picker() -> void:
 	_dir_truncated = false
 	_path_input.text = ""
 	_filter_input.text = ""
-	_workspace_name.text = ""
 	_folder_list.clear()
 	_dir_status.text = ""
 	_up.disabled = true
@@ -237,7 +234,8 @@ func _on_dir_timeout() -> void:
 	_open_btn.disabled = false
 	_up.disabled = not (_dir_parent is String and not str(_dir_parent).is_empty())
 	_home_btn.disabled = _dir_home.is_empty() or _dir_path == _dir_home
-	_dir_status.text = "Ovis did not return folders in time."
+	_path_input.text = _dir_path
+	_dir_status.text = "Could not list folders in time."
 	_update()
 
 
@@ -249,9 +247,10 @@ func _directory_list(frame: Dictionary) -> void:
 		return
 	_open_btn.disabled = false
 	if frame.has("error"):
+		_path_input.text = _dir_path
 		match frame.get("error"):
-			"denied": _dir_status.text = "Ovis denied folder access."
-			"not_found": _dir_status.text = "Folder not found."
+			"denied": _dir_status.text = "Folder access denied."
+			"not_found": _dir_status.text = "Could not open folder."
 			_: _dir_status.text = "Could not list folders."
 		_up.disabled = not (_dir_parent is String and not str(_dir_parent).is_empty())
 		_home_btn.disabled = _dir_home.is_empty() or _dir_path == _dir_home
@@ -317,7 +316,7 @@ func _request(phase: Phase, frame: Dictionary) -> void:
 	_phase = phase
 	_serial += 1
 	_id = "hire-%d" % _serial
-	_timeout.start(15)
+	_timeout.start(95 if phase == Phase.SENDING else 15)
 	_session.link.send(frame.merged({"v":1, "id":_id}))
 
 
@@ -350,16 +349,15 @@ func _result(frame: Dictionary) -> void:
 			if not _valid_id(frame.get("workspace_id")) or not _valid_id(frame.get("pane_id")):
 				_finish(UNKNOWN)
 				return
-			var message := "Workspace and agent started." if _confirm_new_workspace else "Agent started."
+			var message := "Agent started."
 			if _assigned:
-				message += " " + str(STATES.get(frame.get("message_state"), "Assignment status unknown. Check Ovis."))
+				message += " " + str(STATES.get(frame.get("message_state"), "Assignment status unknown. Check the desk."))
 			_finish(message)
 			if _desk > 0:
 				_binder.place_hire(_floor, _desk, frame)
-		"failed": _finish("Agent failed to start. The workspace is still open in Ovis." if _confirm_new_workspace
-			else "Agent failed to start. The tab is still open in Ovis.")
-		"denied": _finish("Ovis denied this hire. Check drive permissions.")
-		"unavailable": _finish("This choice is no longer available or Ovis is busy.")
+		"failed": _finish("Agent failed to start.")
+		"denied": _finish("Hire denied. Check drive permissions.")
+		"unavailable": _finish("This choice is no longer available, or another hire is in progress.")
 		_: _finish(UNKNOWN)
 
 
@@ -390,11 +388,11 @@ func _catalog(frame: Dictionary) -> void:
 			if pc.get("id") != _room.machine_id:
 				continue
 			if not owner.is_empty():
-				_finish("Ambiguous machine in Ovis.")
+				_finish("Could not identify the machine.")
 				return
 			owner = pc
 	if not owner.get("workspaces") is Array or not owner.get("agents") is Array:
-		_finish("Ovis denied access." if frame.get("error") == "denied" else "No agents available for this room.")
+		_finish("Access denied." if frame.get("error") == "denied" else "No agents available for this room.")
 		return
 	var nameplate := Binder.Board.display_name(owner.get("name"), {"machineId":_room.machine_id})
 	_reset(_workspace, "Select a workspace")
@@ -409,7 +407,7 @@ func _catalog(frame: Dictionary) -> void:
 		_workspace.set_item_metadata(_workspace.item_count - 1, NEW_WORKSPACE)
 		_workspace.disabled = false
 	if locked and _workspace.selected <= 0:
-		_finish("This room’s workspace is unavailable in Ovis.")
+		_finish("This room’s workspace is unavailable.")
 		return
 	if _workspace.item_count == 1 or _agent.item_count == 1:
 		_finish("No agents available for this room.")
@@ -455,21 +453,16 @@ func _update(_index := 0) -> void:
 	var new_ws := _is_new_workspace()
 	var cwd := _path_input.text.strip_edges() if new_ws else ""
 	if new_ws:
-		var ws_name := _workspace_name.text.strip_edges()
 		if cwd.to_utf16_buffer().size() > 8192:
 			warning = "Shorten the folder path."
 		elif _line_controls.search(cwd):
 			warning = "Remove control characters from the folder path."
-		elif ws_name.to_utf16_buffer().size() > 160:
-			warning = "Shorten the workspace name to 80 characters."
-		elif _line_controls.search(ws_name):
-			warning = "Remove control characters from the workspace name."
 	if warning.is_empty():
 		if _task.text.to_utf16_buffer().size() > 40000:
 			warning = "Shorten the assignment to 20,000 characters."
 		elif _controls.search(_task.text):
 			warning = "Remove control characters from the assignment."
-	_status.text = warning if warning else "Ovis may hold the assignment for review."
+	_status.text = warning if warning else "The assignment may need review."
 	if new_ws:
 		_hire.disabled = not warning.is_empty() or _agent.selected <= 0 or cwd.is_empty() or not _dir_request_id.is_empty()
 	else:
@@ -488,14 +481,9 @@ func _confirm() -> void:
 	var request: Dictionary
 	if _is_new_workspace():
 		var cwd := _path_input.text.strip_edges()
-		var ws_name := _workspace_name.text.strip_edges()
-		_confirm_new_workspace = true
 		_confirmed = {"machine_id":_room.machine_id, "kind":_agent.get_selected_metadata()}
 		request = _confirmed.merged({"type":"hire.create_workspace", "cwd":cwd})
-		if not ws_name.is_empty():
-			request.label = ws_name
 	else:
-		_confirm_new_workspace = false
 		_confirmed = {"machine_id":_room.machine_id, "workspace_id":_workspace.get_selected_metadata(), "kind":_agent.get_selected_metadata()}
 		request = _confirmed.merged({"type":"hire.create"})
 	_assigned = not _task.text.strip_edges().is_empty()
@@ -503,8 +491,7 @@ func _confirm() -> void:
 		request.first_message = _task.text
 	_phase = Phase.SENDING
 	close()
-	_flash("Starting the workspace and agent in Ovis…" if _confirm_new_workspace
-		else "Starting the agent in Ovis…")
+	_flash("Starting the agent…")
 	_request(Phase.SENDING, request)
 
 
@@ -636,14 +623,6 @@ func _build_folder_picker() -> void:
 	_dir_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_dir_status.modulate = UiTheme.MUTED
 	_folder_box.add_child(_dir_status)
-	var name_label := Label.new()
-	name_label.text = "Workspace name   ·   optional"
-	name_label.modulate = UiTheme.BRASS
-	_folder_box.add_child(name_label)
-	_workspace_name.placeholder_text = "Defaults to folder name"
-	_workspace_name.keep_editing_on_text_submit = true
-	_workspace_name.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT, UiTheme.BORDER_MUTED, 8))
-	_folder_box.add_child(_workspace_name)
 
 
 func _field(title: String, field: Control) -> Label:
@@ -673,7 +652,7 @@ func _resize() -> void:
 	_folder_list.custom_minimum_size = Vector2(0, roundi(126 * zoom))
 	var height := 265
 	if _form.visible:
-		height = 760 if _folder_box.visible else 502 if _workspace.visible else 420
+		height = 690 if _folder_box.visible else 502 if _workspace.visible else 420
 	var bounds := Vector2(520 * zoom, height * zoom).min(screen - Vector2.ONE * 32)
 	# Measure wrapped text at the available width before the first layout.
 	_status.size.x = maxf(1, bounds.x - 48)

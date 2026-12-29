@@ -248,7 +248,7 @@ test("hire.directories browses live drive-capable folders without consuming the 
     directories: (_machine, path) => dirReply(path),
     createWorkspace: async (_machine, req) => {
       const data: unknown = await req.json();
-      expect(data).toEqual({ cwd: "/home/sky/projects/app", label: "App", agent: { kind: "codex" } });
+      expect(data).toEqual({ cwd: "/home/sky/projects/app", agent: { kind: "codex" } });
       return Response.json({ workspace_id: "ws-new", pane_id: "p-new", agent_started: true });
     },
   }, async ({ fake, send, wait }) => {
@@ -295,7 +295,7 @@ test("hire.directories browses live drive-capable folders without consuming the 
     watch = false;
 
     // Catalog was still preserved so create_workspace succeeds after browsing!
-    send("hire.create_workspace", { id: "mk", machine_id: "sky", cwd: "/home/sky/projects/app", label: "App", kind: "codex" });
+    send("hire.create_workspace", { id: "mk", machine_id: "sky", cwd: "/home/sky/projects/app", kind: "codex" });
     expect(await wait("mk")).toEqual({
       v: 1, type: "hire.result", id: "mk", status: "started",
       machine_id: "sky", workspace_id: "ws-new", pane_id: "p-new", kind: "codex",
@@ -324,7 +324,7 @@ test("hire.create_workspace enforces single-flight, replay, validation, drive re
     reply = inflight.promise;
     send("hire.options", { id: "opt-0" });
     await wait("opt-0");
-    const req0 = { id: "once-ws", machine_id: "sky", cwd: "/srv/app", label: "Service", kind: "codex", first_message: "Boot" };
+    const req0 = { id: "once-ws", machine_id: "sky", cwd: "/srv/app", kind: "codex", first_message: "Boot" };
     send("hire.create_workspace", req0);
     send("hire.create_workspace", req0); // exact replay ignored
     send("hire.create_workspace", { ...req0, id: "concurrent-ws" });
@@ -336,7 +336,7 @@ test("hire.create_workspace enforces single-flight, replay, validation, drive re
       v: 1, type: "hire.result", id: "once-ws", status: "started",
       machine_id: "sky", workspace_id: "ws-1", pane_id: "p-1", kind: "codex", message_state: "queued",
     });
-    expect(posts.splice(0)).toEqual([{ cwd: "/srv/app", label: "Service", agent: { kind: "codex" }, first_message: "Boot" }]);
+    expect(posts.splice(0)).toEqual([{ cwd: "/srv/app", agent: { kind: "codex" }, first_message: "Boot" }]);
 
     // Validation & fresh authorization before dispatch (0 extra POSTs).
     const beforeReject = fake.log.requests.filter(r => r.startsWith("POST")).length;
@@ -357,7 +357,7 @@ test("hire.create_workspace enforces single-flight, replay, validation, drive re
     for (const [i, bad] of [
       { workspace_id: "empty" }, { args: ["--x"] }, { env: {} }, { first_message_connection: "c" },
       { cwd: "" }, { cwd: "   " }, { cwd: "/tmp\x1b" }, { cwd: "x".repeat(4097) },
-      { label: "" }, { label: "  " }, { label: null }, { label: "a\nb" }, { label: "x".repeat(81) },
+      { label: "No longer accepted" },
       { first_message: "  " }, { first_message: null },
     ].entries()) {
       await reject(`bad-${i}`, () => {}, bad, "denied");

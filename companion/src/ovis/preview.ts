@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { agentSessionKey } from "@ovis/protocol/live-session";
+import { hasCredential } from "../model/credentials";
 import { conversationUrl, createNativeClient, createOvisClient, readConversation, type HttpTransportOptions, type OvisTransport } from "./sdk";
 import type { Send } from "../ipc/server";
 import { sanitizeText, statusTime, type AgentRecord, type WorldModel } from "../model";
@@ -26,8 +27,6 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const secretLiteral = /-----BEGIN\b|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)/;
-const credentialUrl = /[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
 
 // Check an entire paragraph before clipping so a credential crossing the cut
 // can't leave a safe prefix. Returns null when the paragraph is unsafe.
@@ -46,7 +45,7 @@ function proseParagraph(block: string): string | null {
     lines.push(stripped.replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
-  if (secretLiteral.test(plain) || (plain.includes("://") && credentialUrl.test(plain))) return null;
+  if (hasCredential(plain)) return null;
   return plain.replace(/\s+/gu, " ").trim();
 }
 

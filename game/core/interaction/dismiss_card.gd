@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const UNKNOWN := "Could not confirm dismissal. Check the terminal."
+
 signal dismissed(agent_key: String)
 
 const Binder = preload("res://core/presentation/desk_binder.gd")
@@ -63,7 +65,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	_timeout.one_shot = true
 	_timeout.timeout.connect(func() -> void:
 		if _phase == Phase.SENDING:
-			_fail("Could not confirm close — check Ovis"))
+			_fail(UNKNOWN))
 	_cancel.pressed.connect(close)
 	_confirm_btn.pressed.connect(_confirm)
 	get_viewport().size_changed.connect(_resize)
@@ -108,7 +110,7 @@ func revalidate() -> void:
 		return
 	if _phase == Phase.SENDING:
 		if _session.link.state != SessionState.Link.State.READY:
-			_fail("Could not confirm close — check Ovis")
+			_fail(UNKNOWN)
 		return
 	if _phase == Phase.CONFIRMING:
 		if _identity(_agent_key) != _stamp:
@@ -197,7 +199,7 @@ func _receive(frame: Dictionary) -> void:
 			dismissed.emit(key)
 		"denied": _fail("Permission denied")
 		"unavailable": _fail("Agent is no longer there")
-		"unknown": _fail("Could not confirm close — check Ovis")
+		"unknown": _fail(UNKNOWN)
 		_: _fail("Could not close agent")
 
 

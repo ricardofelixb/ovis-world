@@ -1,14 +1,14 @@
 story_id: e01s05
 title: "Desk previews, finish notices and seen state"
 spec: e01s05-previews-and-seen.md
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
     description: "Cut the last answer from a screen, with table tests per harness screen"
     verify: "bun test --cwd companion test/hc/screen-text.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Answer preview reads and keep credentials out"
     verify: "bun test --cwd companion test/hc/preview.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["Security Review"]
@@ -24,7 +24,7 @@ tasks:
     description: "Mark a finish seen locally and honour herdr.seen"
     verify: "bun test --cwd companion test/hc/roster.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Bind previews, finishes and seen marks in the real game against fake hc"
     verify: "tools/integration.sh desk-binding && tools/godot-test.sh game/tests/notifications"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Read a real screen"
     verify: "tools/hc-live.sh preview"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["integration"]
@@ -48,7 +48,7 @@ tasks:
     description: "Keep the whole companion green"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]

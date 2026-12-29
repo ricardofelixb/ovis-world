@@ -1,14 +1,12 @@
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
-import { hireId } from "../ovis/hire";
-import { drivenHere, sameAgentSession, type MachineRoster } from "../ovis/protocol";
-import { createHttpTransport, createNativeClient, isOvisError, requestJson, type HttpTransportOptions } from "../ovis/sdk";
-import { canDrive } from "../ovis/send";
+import { hireId } from "./hire";
 import type { Send } from "./server";
 
 export type DismissRequest = {
   type: "agent.dismiss"; id: string; agent_key: string; machine_id: string; pane_id: string; terminal_id: string;
 };
-type DismissStatus = "closed" | "denied" | "unavailable" | "failed" | "unknown";
+export type DismissStatus = "closed" | "denied" | "unavailable" | "failed" | "unknown";
+export type DismissBackend = (signal: AbortSignal, agent: AgentRecord, stillCurrent: () => boolean) => Promise<DismissStatus>;
 
 const fields = new Set(["v", "type", "id", "agent_key", "machine_id", "pane_id", "terminal_id"]);
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -23,17 +21,8 @@ function liveLead(world: WorldModel, msg: DismissRequest, expected?: AgentRecord
   return agent;
 }
 
-function closeErrorStatus(error: unknown): DismissStatus {
-  if (!isOvisError(error)) return "unknown";
-  if (error.kind === "forbidden" || error.kind === "unauthorized") return "denied";
-  if (error.kind === "not_found" || error.details?.status === 410) return "unavailable";
-  if (error.kind === "timeout" || error.kind === "unreachable" || error.kind === "outcome_unknown") return "unknown";
-  return "failed";
-}
-
-export function dismissAgent(config: HttpTransportOptions | null, send: Send, owner: AbortSignal,
+export function dismissAgent(backend: DismissBackend | null, send: Send, owner: AbortSignal,
   world: () => WorldModel, publish: (event: OvisEvent) => void) {
-  const transport = config && createHttpTransport(config);
   const seen = new Set<string>();
   let busy = false;
 
@@ -41,7 +30,7 @@ export function dismissAgent(config: HttpTransportOptions | null, send: Send, ow
     const { id } = msg;
     if (!hireId(id) || owner.aborted || seen.has(id)) return;
     // Never evict a replay guard while its authenticated link is alive.
-    const unavailable = !transport || busy || seen.size >= 4096;
+    const unavailable = !backend || busy || seen.size >= 4096;
     if (seen.size < 4096) seen.add(id);
     if (unavailable) return send({ type: "agent.dismiss.result", id, status: "unavailable" });
     if (!Object.keys(msg).every(key => fields.has(key)) || !hireId(msg.machine_id)
@@ -55,42 +44,10 @@ export function dismissAgent(config: HttpTransportOptions | null, send: Send, ow
     const signal = AbortSignal.any([owner, AbortSignal.timeout(15_000)]);
     const reply = (status: DismissStatus) => { if (!owner.aborted) send({ type: "agent.dismiss.result", id, status }); };
     try {
-      const pc = createNativeClient({ transport }, msg.machine_id);
-      let verified;
-      try {
-        verified = await Promise.all([
-          canDrive(transport, signal),
-          requestJson<MachineRoster>(transport, "/api/machines", { method: "GET", signal }),
-          pc.sessions.list({ signal }),
-          pc.terminals.list({ passive: true, signal }),
-        ]);
-      } catch (error) {
-        const denied = isOvisError(error) && (error.kind === "unauthorized" || error.kind === "forbidden");
-        return reply(denied ? "denied" : "unavailable");
-      }
-      const [drive, roster, rows, panes] = verified;
-      if (!drive) return reply("denied");
-      const machine = roster.machines.find(m => m.id === msg.machine_id);
-      const row = rows.find(r => r.paneId === msg.pane_id);
-      const pane = panes.find(p => p.pane_id === msg.pane_id);
-      if (signal.aborted || !machine || !machine.enabled || machine.state !== "connected" || !drivenHere(machine)
-        || !pane || pane.parent_pane_id || !row || row.agent !== agent.agentKind || pane.agent !== row.agent
-        || row.terminalId !== msg.terminal_id || pane.terminal_id !== msg.terminal_id
-        || !sameAgentSession(row.session, pane.agent_session) || row.target?.binding !== agent.target?.binding
-        || (row.target && (row.target.machineId !== msg.machine_id || row.target.paneId !== msg.pane_id))
-        || !liveLead(world(), msg, agent)) {
-        return reply("unavailable");
-      }
-
-      // From dispatch onward a lost reply may mean the pane already closed. Never retry.
-      try {
-        await pc.terminals.get(msg.pane_id).close({ signal });
-      } catch (error) {
-        return reply(closeErrorStatus(error));
-      }
-      publish({ kind: "dismiss", at: Math.floor(performance.now()), key: msg.agent_key,
-        machineId: msg.machine_id, paneId: msg.pane_id, terminalId: msg.terminal_id });
-      reply("closed");
+      const status = await backend(signal, agent, () => !!liveLead(world(), msg, agent));
+      if (status === "closed") publish({ kind: "dismiss", at: Math.floor(performance.now()), key: agent.key,
+        machineId: agent.machineId, paneId: agent.paneId, terminalId: agent.terminalId });
+      reply(status);
     } finally {
       busy = false;
     }
