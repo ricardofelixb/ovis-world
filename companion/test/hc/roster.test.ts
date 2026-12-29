@@ -81,6 +81,19 @@ test("keeps native addresses distinct, publishes path-free rows and no unmigrate
   expect(events.at(-1)).toMatchObject({ kind: "roster", machine: { id: "rohan" } });
 });
 
+test("publish machine names separately from World IDs without changing hc routing", () => {
+  let world = emptyWorld();
+  const roster = new HcRoster("local", "local", event => { world = reduce(world, event).model; });
+  roster.start({ seq: 0, terminals: [agent("t7"), agent("vps/t7"), agent("local/t7")] },
+    ["vps", "local"].map(name => ({ name, state: "connected" })));
+  expect(Object.values(world.machines).map(({ id, name }) => [id, name])).toEqual([
+    ["hc:local", "local"], ["hc:vps", "vps"], ["hc:hc:local", "local"],
+  ]);
+  expect(roster.terminal("hc:local", "t7")?.address).toBe("t7");
+  expect(roster.terminal("hc:vps", "t7")?.address).toBe("vps/t7");
+  expect(roster.terminal("hc:hc:local", "t7")?.address).toBe("local/t7");
+});
+
 test("turn events update the finish without changing the terminal lifecycle", () => {
   const { roster, world } = setup();
   roster.start({ seq: 0, terminals: [agent("t7")] }, []);
