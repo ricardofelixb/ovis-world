@@ -140,6 +140,10 @@ With voice input (no voice engine required), send `broadcast.begin` while roamin
 
 With the voice engine, send `speech.replay` while roaming with no focused desk to read the last thing an agent wrote aloud. While it works, that is the newest complete text in its transcript, including a progress update followed by tool calls. Once it is done, that is its final reply, or its newest text if the turn stopped without one. Private thinking, tool output and errors are never read. Each request plays once and doesn’t follow later updates. Include the gazed `agent_key`, its `previewStamp` as `stamp`, a fresh `confirm_id` (`replay-<clip_id>`) and the assigned `voice`. It needs no terminal grant, drive access or microphone, and streams via `voice.reply.text` with the same `confirm_id` and PCM format 2 chunks (or a final error frame when no reply is available). `voice.cancel` stops playback.
 
+With herdr-core 0.1.23, speech-to-text runs locally or stays off, even if an old configuration names a hosted transcriber. Clipboard PNGs have an 8 MiB raw limit on this backend. The companion uploads the file to the terminal's machine and inserts its mention only while the same seat grant is active. Neither dictation nor paste presses Enter.
+
+On herdr-core, Talk sends once and plays only after a later turn finishes; there is no early-reply frame. Replay is available only when the agent is at rest. Both read the visible screen without history, fall back to status text and omit credential lines. Neither Talk nor Broadcast wakes a sleeping Alma pane.
+
 `seen.share` is accepted for the focused lead, or while unfocused for a live non-helper lead acknowledged by a standing jump or roaming Talk/Replay. The companion verifies the exact finish identity and never marks seen optimistically.
 
 ## Link state

@@ -159,7 +159,11 @@ function unsaid(text: string, said: string) {
 
 // An early answer promises more: the final message, or an empty frame that ends the take.
 // Until then an empty frame with more says that its last sentence was sent.
-function player(engine: SpeechEngine, send: Send, binary: (p: Buffer) => void) {
+export function endReply(send: Send, agent_key: string, confirm_id: string, error: string, more = false) {
+  send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, more, error });
+}
+
+export function player(engine: SpeechEngine, send: Send, binary: (p: Buffer) => void) {
   return async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn, spec?: SpeculativeSpeech): Promise<boolean> {
     const preview = "type" in request;
     const chunks = preview ? [speech] : speechChunks(speech).map(chunk => chunk.toWellFormed());
@@ -272,11 +276,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   const read = (agent: AgentRecord, signal: AbortSignal, confirmingVisible = false, talkVerify?: TalkVerify) =>
     verifiedPreview(client, world, agent, AbortSignal.any([signal, AbortSignal.timeout(5000)]), "talk", confirmingVisible,
       cache, remember, shared?.loadPassive, shared?.nextSnapshotSeq, talkVerify);
-  function endReply(agent_key: string, confirm_id: string, error: string, more = false) {
-    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, more, error });
-  }
+  const finishReply = (agent_key: string, confirm_id: string, error: string, more = false) => endReply(send, agent_key, confirm_id, error, more);
   function unavailable(agent_key: string, confirm_id: string) {
-    endReply(agent_key, confirm_id, "Voice unavailable");
+    finishReply(agent_key, confirm_id, "Voice unavailable");
   }
   function notify(agentKey: string, kind: ActivityKind = "changed") {
     if (!turn || turn.agent.key !== agentKey || turn.spoken) return;
@@ -418,7 +420,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
           const claimed = spec;
           spec = undefined;
           armed.early = play(armed.request, answer, signal, armed, claimed).then(() => {
-            if (!signal.aborted) endReply(armed.request.agent_key, armed.request.confirm_id, "", true);
+            if (!signal.aborted) finishReply(armed.request.agent_key, armed.request.confirm_id, "", true);
           }).finally(() => { armed.earlyPending = false; });
         }
       } finally {
@@ -542,7 +544,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (!signal.aborted && turn && (turn.early || taken)) {
         const { request: { agent_key, confirm_id }, early, said } = turn;
         stop();
-        return endReply(agent_key, confirm_id, early && !said ? "Voice unavailable" : "");
+        return finishReply(agent_key, confirm_id, early && !said ? "Voice unavailable" : "");
       }
       if (!signal.aborted && turn && base.awaitingHistory && !sawHistory) {
         const { agent_key, confirm_id } = turn.request;
@@ -672,7 +674,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         const text = replayText(agent, result);
         if (!text) {
           stop();
-          endReply(request.agent_key, request.confirm_id, "No reply to play.");
+          finishReply(request.agent_key, request.confirm_id, "No reply to play.");
           return;
         }
         const claimed = spec;
@@ -680,7 +682,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         if (!(await play(request, text, signal, undefined, claimed))) {
           if (!signal.aborted) {
             stop();
-            endReply(request.agent_key, request.confirm_id, "No reply to play.");
+            finishReply(request.agent_key, request.confirm_id, "No reply to play.");
           }
           return;
         }

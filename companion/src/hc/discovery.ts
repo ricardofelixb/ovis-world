@@ -11,7 +11,7 @@ const MAX_LINE = 16 * 1024 * 1024;
 const HERDR_APP = "herdr-app";
 
 async function observe(client: Client, roster: HcRoster, signal: AbortSignal, connected: () => void,
-  activate: () => void) {
+  activate: () => void, onChange?: () => void) {
   const decoder = new StringDecoder("utf8");
   let tail = "";
   let pending: Notice[] = [];
@@ -70,7 +70,10 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
             const current = await refreshMachines(false);
             if (!current) continue;
             const documents = await readDocuments([undefined, ...connectedNames(current)]);
-            if (!signal.aborted) roster.missed(params, current, documents);
+            if (!signal.aborted) {
+              roster.missed(params, current, documents);
+              onChange?.();
+            }
           } else if (roster.isNew(params.seq)) {
             if (params.type === "doc") {
               roster.apply(params);
@@ -86,7 +89,11 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
             if (params.type === "removed" && params.terminal?.includes("/")) {
               await refreshMachines();
             }
-            if (!signal.aborted) roster.apply(params);
+            if (!signal.aborted) {
+              roster.apply(params);
+              // Raw status can change without changing the projected desk row.
+              onChange?.();
+            }
           }
         }
       }
@@ -127,7 +134,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
 }
 
 export async function discoverHc(target: () => HcTarget, owner: AbortSignal, publish: Publish, state: (value: string) => void,
-  terminals?: (connection?: HcTerminals) => void) {
+  terminals?: (connection?: HcTerminals) => void, onChange?: () => void) {
   let joined = false;
   let previous: { key: string; roster: HcRoster } | undefined;
   while (!owner.aborted) {
@@ -148,7 +155,7 @@ export async function discoverHc(target: () => HcTarget, owner: AbortSignal, pub
       await observe(client, connection.roster, signal, () => {
         joined = online = true;
         state("connected");
-      }, () => terminals?.(connection));
+      }, () => terminals?.(connection), onChange);
     } catch {
       // Errors can carry endpoint paths, terminal contents or remote output.
       // Only publish the generic state, never the error itself.

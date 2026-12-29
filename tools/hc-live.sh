@@ -2,8 +2,8 @@
 # Run a live test without touching the user's herdr-core session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type && $1 != preview && $1 != hire ) ]]; then
-    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type|preview|hire}' >&2
+if [[ $# != 1 || ( $1 != connect && $1 != rooms && $1 != watch && $1 != type && $1 != preview && $1 != hire && $1 != image && $1 != talk ) ]]; then
+    echo 'Usage: tools/hc-live.sh {connect|rooms|watch|type|preview|hire|image|talk}' >&2
     exit 2
 fi
 bun=$(bun -e 'console.log(process.execPath)')
@@ -30,4 +30,4 @@ mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$root/home
 export HOME="$root/home" PATH="$root/bin:$PATH"
 started=true
 hc server start >/dev/null
-"$bun" test --cwd companion test/hc/live.test.ts -t "$1"
+"$bun" test --cwd companion test/hc/live.test.ts -t "^$1:"

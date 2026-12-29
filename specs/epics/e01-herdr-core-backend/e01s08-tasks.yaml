@@ -1,14 +1,14 @@
 story_id: e01s08
 title: "Talk, Broadcast and Replay"
 spec: e01s08-talk-broadcast-replay.md
-status: failing
+status: passing
 bcps: 5
 tasks:
   - id: 1
     description: "Send a talk or a broadcast exactly once, with every refusal"
     verify: "bun test --cwd companion test/hc/card.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Speak the answer when the turn ends, and replay on request"
     verify: "bun test --cwd companion test/hc/speech.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Run the voice flow in the real game against fake hc"
     verify: "env -u GAZE_SHOTS tools/integration.sh gaze-voice && tools/latency-trace.sh speech"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -32,7 +32,7 @@ tasks:
     description: "Check the game side"
     verify: "tools/godot-test.sh game/tests/interaction"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Send to a stand-in agent on a real core and see its turn advance"
     verify: "tools/hc-live.sh talk"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -48,7 +48,7 @@ tasks:
     description: "Keep the whole companion green"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]

@@ -9,7 +9,9 @@ import { until } from "../voice/fake-engine";
 import type { Patch, WorldModel } from "../../src/model";
 
 type Wire = { type: "welcome" | "heartbeat" } | { type: "link.state"; state: string }
-  | ({ type: "world.snapshot" } & WorldModel) | ({ type: "world.patch" } & Patch);
+  | ({ type: "world.snapshot" } & WorldModel) | ({ type: "world.patch" } & Patch)
+  | { type: "terminal.state"; ready: boolean; input_id: string }
+  | { type: "image.end"; clip_id: number; error: string };
 
 async function world(root: string, env: NodeJS.ProcessEnv = {}) {
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
@@ -27,7 +29,7 @@ async function world(root: string, env: NodeJS.ProcessEnv = {}) {
     if (message.type === "heartbeat") send("heartbeat");
     frames.push(message);
   };
-  return { frames, state: () => frames.findLast(f => f.type === "link.state")?.state,
+  return { frames, send, binary: (packet: Buffer) => ws.send(packet), state: () => frames.findLast(f => f.type === "link.state")?.state,
     async [Symbol.asyncDispose]() {
       if (ws.readyState === WebSocket.OPEN) send("bye");
       else child.kill();
@@ -92,6 +94,51 @@ test("no config: waits for a private core, streams patches and starts over on re
     await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some(op => op.key === key && op.op === "remove")));
   } finally { await hc.close(); }
 }, 10000);
+
+test("the hc companion wires a seated clipboard packet through the grant to the PTY", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-image-"));
+  const t = { ...terminal("t7", "pi"), cols: 80, rows: 24 };
+  let channel = 1;
+  const hc = await fakeHc({ terminals: [t], onCall({ method, id }, peer) {
+    if (method === "terminal.attach") {
+      const stream = ++channel;
+      peer.write(Buffer.concat([rpc(id, { channel: stream, resize_notifications: true, terminal: t }),
+        frame(stream, 3, Buffer.from([80, 0, 24, 0])), frame(stream, 0, "Ready")]));
+      return true;
+    }
+    if (method === "terminal.put") {
+      peer.write(rpc(id, { path: "/scratch/image.png", bytes: 8 }));
+      return true;
+    }
+  } });
+  try {
+    await using client = await world(dir.path, { HC_SOCKET: hc.path });
+    await until(() => client.state() === "connected");
+    const agent_key = "conv:local:t7", clip_id = 1;
+    client.send("focus.set", { agent_key });
+    client.send("terminal.begin", { agent_key, cols: 80, rows: 24 });
+    const grant = () => client.frames.findLast(f => f.type === "terminal.state" && f.ready);
+    await until(grant);
+    const input = grant();
+    if (input?.type !== "terminal.state") throw new Error("Missing input grant");
+    client.send("image.begin", { agent_key, clip_id, input_id: input.input_id });
+    const packet = Buffer.alloc(24);
+    packet.writeUInt32LE(1, 0);
+    packet.writeUInt32LE(clip_id, 4);
+    packet.writeUInt32LE(4, 12);
+    packet.write("89504e470d0a1a0a", 16, "hex");
+    client.binary(packet);
+    client.binary(packet);
+    const receipt = () => client.frames.find(f => f.type === "image.end");
+    await until(receipt);
+    expect(receipt()).toMatchObject({ clip_id, error: "" });
+    expect(hc.calls.filter(c => c.method === "terminal.put").map(c => c.params)).toEqual([
+      { terminal: t.address, name: "image.png", data: packet.subarray(16).toString("base64") },
+    ]);
+    await until(() => hc.controls.some(f => f.kind === 0));
+    expect(hc.controls.filter(f => f.kind === 0).map(f => f.payload.toString())).toEqual(["@/scratch/image.png "]);
+  } finally { await hc.close(); }
+});
 
 test("a delayed machine poll cannot undo a remote line loss", async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), "world-hc-machines-"));

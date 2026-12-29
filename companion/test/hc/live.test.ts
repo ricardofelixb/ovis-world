@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmod, mkdir, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { hcCard } from "../../src/hc/card";
 import { connectHc, type HcChannel } from "../../src/hc/client";
 import { hcDesk, type HcTerminals } from "../../src/hc/terminal";
 import { hcHire } from "../../src/hc/hire";
@@ -8,7 +9,7 @@ import { hcPreviews } from "../../src/hc/preview";
 import { focusedTerminal } from "../../src/terminal/focus";
 import type { Send } from "../../src/ipc/server";
 import { discoverHc } from "../../src/hc/discovery";
-import { until } from "../voice/fake-engine";
+import { stubEngine, until } from "../voice/fake-engine";
 import { HcRoster, type Machine, type Terminal, type TerminalSnapshot } from "../../src/hc/roster";
 import { hcTarget } from "../../src/platform/hc";
 import { emptyWorld, reduce } from "../../src/model";
@@ -107,6 +108,7 @@ test.skipIf(!root)("rooms: reads a live Herdr document and parent chain without 
 async function liveDesk(run: (desk: {
   get(): Promise<Terminal>; read(): Promise<string>; viewer(): Promise<HcChannel>;
   focus: ReturnType<typeof focusedTerminal>; key: string;
+  image(png: Uint8Array): Promise<void>;
   paint(cols: number, rows: number, fixed: boolean, text: string): Promise<void>;
   status(message: string): Promise<void>;
 }) => Promise<void>) {
@@ -124,9 +126,13 @@ async function liveDesk(run: (desk: {
     terminal = address;
     const key = `conv:local:${address}`;
     let world = emptyWorld();
+    const card = hcCard(() => scope, { via: "off" }, focus, frame => frames.push(frame), owner.signal,
+      () => world, () => {}, () => {}, stubEngine());
+    card.focus(key);
     watching = discoverHc(() => target, owner.signal, event => {
       world = reduce(world, event, { readOnly: true }).model;
       focus(world, key);
+      card.sync();
     }, () => {}, connection => { scope = connection; });
     await until(() => world.agents[key]);
     const get = () => hc.call<Terminal>("terminal.get", { terminal }, signal);
@@ -141,7 +147,15 @@ async function liveDesk(run: (desk: {
     const paint = (cols: number, rows: number, fixed: boolean, text: string) => until(() => frames.some(f =>
       f.type === "desk.terminal.grid" && f.cols === cols && f.rows === rows && Boolean(f.fixed) === fixed && JSON.stringify(f.runs).includes(text)));
     const status = (message: string) => until(() => frames.some(f => f.type === "desk.terminal.status" && f.message === message));
-    await run({ get, read, viewer, focus, key, paint, status });
+    const image = async (png: Uint8Array) => {
+      const agent_key = key, clip_id = 1, input_id = focus.inputId(key)!;
+      card.action({ type: "image.begin", agent_key, input_id, clip_id });
+      card.action({ type: "image.paste", id: clip_id, png });
+      const result = () => frames.find(f => f.type === "image.end");
+      await until(result);
+      expect(result()).toMatchObject({ clip_id, error: "" });
+    };
+    await run({ get, read, viewer, focus, key, paint, status, image });
   } finally {
     focus.dispose();
     owner.abort();
@@ -197,6 +211,22 @@ test.skipIf(!root)("type: applies the seated and fullscreen sizes, then lets ano
   });
 }, 10000);
 
+test.skipIf(!root)("image: put a PNG on the terminal's host and insert its path without submitting", async () => {
+  await liveDesk(async ({ read, focus, key: agent_key, paint, image }) => {
+    await paint(200, 120, true, "live fixture");
+    focus.action({ type: "terminal.begin", agent_key, cols: 180, rows: 30 });
+    await paint(180, 30, false, "live fixture");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGHsAAAAASUVORK5CYII=", "base64");
+    await image(png);
+    const path = async () => (await read()).match(/@(\/[^\s]+\/image\.png)\b/)?.[1];
+    await until(path);
+    expect(Buffer.from(await Bun.file((await path())!).arrayBuffer())).toEqual(png);
+    expect(await read()).not.toContain("got:");
+    focus.action({ type: "terminal.key", agent_key, input_id: focus.inputId(agent_key)!, key: "Enter", text: "", shift: false, alt: false, ctrl: false });
+    await until(async () => (await read()).includes("got:@"));
+  });
+}, 10000);
+
 async function withDiscovery(target: Parameters<typeof discoverHc>[0], run: (scope: HcTerminals, world: () => ReturnType<typeof emptyWorld>) => Promise<void>) {
   const owner = new AbortController();
   let world = emptyWorld();
@@ -209,6 +239,36 @@ async function withDiscovery(target: Parameters<typeof discoverHc>[0], run: (sco
 }
 
 const report = (state: string) => String.raw`printf '\033]7501;state=${state}:app=pi\007'`;
+
+test.skipIf(!root)("talk: send one recording to a live agent and see its turn advance", async () => {
+  const { root, target, pi, signal, hc } = await scratchCore(null);
+  const owner = new AbortController();
+  try {
+    await Bun.write(pi, `#!/bin/sh\n${report("idle")}\nwhile IFS= read -r line; do\n  ${report("working")}\n  printf '%s\\n' "$line" >> take\n  ${report("done")}\ndone\n`);
+    await chmod(pi, 0o700);
+    const { address } = await hc.call<Terminal>("terminal.run", { argv: [pi], cwd: root, no_parent: true }, signal);
+    await withDiscovery(() => target, async (scope, world) => {
+      const agent_key = `conv:local:${address}`;
+      await until(() => world().agents[agent_key]?.attention === "idle");
+      const agent = world().agents[agent_key]!;
+      const turn = scope.roster.terminalFor(agent)?.turn ?? 0;
+      const frames: Parameters<Send>[0][] = [];
+      const card = hcCard(() => scope, { via: "offline" }, focusedTerminal(hcDesk(() => scope), () => {}, () => false),
+        frame => frames.push(frame), owner.signal, world, () => {}, () => {}, stubEngine(), undefined,
+        { availableLocal: () => true, transcribeLocal: async () => "Check the clock" });
+      await until(() => card.enabled);
+      const begin = { type: "talk.begin", agent_key, stamp: agent.previewStamp!, clip_id: 1 } as const;
+      const clip = { type: "voice.clip", id: 1, wav: new Uint8Array() } as const;
+      card.action(begin); card.action(clip); card.action(clip);
+      const receipt = () => frames.find(f => f.type === "voice.end");
+      await until(receipt, 8000);
+      expect(receipt()).toMatchObject({ clip_id: 1, error: "" });
+      card.action(begin); card.action(clip);
+      await until(() => (scope.roster.terminalFor(agent)?.turn ?? 0) > turn);
+      expect(await Bun.file(join(root, "take")).text()).toBe("Check the clock\n");
+    });
+  } finally { owner.abort(); hc.close(); }
+}, 14000);
 
 test.skipIf(!root)("preview: the live screen supplies the redacted finished answer", async () => {
   const { root, target, pi, signal, hc } = await scratchCore("sh");
