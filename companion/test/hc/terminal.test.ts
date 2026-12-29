@@ -100,6 +100,39 @@ test("observation retries a dropped stream once, waits through lost, and reports
   } finally { await d.close(); }
 }, 8000);
 
+test("an initially oversized desk starts watching after its grid becomes supported", async () => {
+  const d = await desk({ ...fixture, cols: 420, rows: 132 });
+  try {
+    await d.client.call("machine.list", {});
+    expect(d.attaches).toHaveLength(0);
+    d.roster.apply({ seq: 1, type: "size", terminal: "t1", data: { cols: 90, rows: 25 } });
+    expect(await d.reply(0, true, frame(2, 3, gridBytes(90, 25)), frame(2, 0, "Fits again")))
+      .toMatchObject({ observe: true, cols: 90, rows: 25 });
+    await until(() => d.grid(90, 25, true, "Fits again"));
+  } finally { await d.close(); }
+}, 8000);
+
+test("a rejected seat returns to passive watching without granting input", async () => {
+  const d = await desk();
+  try {
+    await d.reply(0, true, frame(2, 3, gridBytes(200, 120)), frame(2, 0, "Before"));
+    await until(() => d.grid(200, 120, true, "Before"));
+    d.begin(100, 30);
+    d.resize(160, 50);
+    await until(() => d.attaches[1]);
+    const { req, peer } = d.attaches[1]!;
+    peer.write(frame(0, 0, JSON.stringify({ jsonrpc: "2.0", id: req.id,
+      error: { code: -32000, message: "unavailable", data: { kind: "unavailable" } } })));
+    await until(() => d.frames.some(f => f.type === "terminal.state" && f.ready === false));
+    d.end();
+    expect(await d.reply(2, true, frame(4, 3, gridBytes(200, 120)), frame(4, 0, "Back to watching")))
+      .toMatchObject({ observe: true, resize_notifications: true });
+    await until(() => d.grid(200, 120, true, "Back to watching"));
+    expect(d.focus.inputId(key)).toBeUndefined();
+    expect(d.fake.controls.every(f => f.kind === 1 || f.kind === 2)).toBeTrue();
+  } finally { await d.close(); }
+}, 8000);
+
 test("an offline remote desk sends no attach", async () => {
   const d = await desk({ ...fixture, address: "away/t1" }, [{ name: "away", state: "disconnected" }]);
   try {

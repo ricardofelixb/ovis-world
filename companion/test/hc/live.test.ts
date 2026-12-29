@@ -105,6 +105,7 @@ async function liveDesk(run: (desk: {
   get(): Promise<Terminal>; read(): Promise<string>; viewer(): Promise<HcChannel>;
   focus: ReturnType<typeof focusedTerminal>; key: string;
   paint(cols: number, rows: number, fixed: boolean, text: string): Promise<void>;
+  status(message: string): Promise<void>;
 }) => Promise<void>) {
   const { root, target, pi, signal, hc } = await scratchCore("sh");
   const owner = new AbortController();
@@ -136,7 +137,8 @@ async function liveDesk(run: (desk: {
     };
     const paint = (cols: number, rows: number, fixed: boolean, text: string) => until(() => frames.some(f =>
       f.type === "desk.terminal.grid" && f.cols === cols && f.rows === rows && Boolean(f.fixed) === fixed && JSON.stringify(f.runs).includes(text)));
-    await run({ get, read, viewer, focus, key, paint });
+    const status = (message: string) => until(() => frames.some(f => f.type === "desk.terminal.status" && f.message === message));
+    await run({ get, read, viewer, focus, key, paint, status });
   } finally {
     focus.dispose();
     owner.abort();
@@ -148,10 +150,13 @@ async function liveDesk(run: (desk: {
 }
 
 test.skipIf(!root)("watch: paints the live PTY and follows a different viewer without resizing", async () => {
-  await liveDesk(async ({ get, viewer, paint }) => {
+  await liveDesk(async ({ get, viewer, paint, status }) => {
     await paint(200, 120, true, "live fixture");
     expect(await get()).toMatchObject({ cols: 200, rows: 120 });
     const other = await viewer();
+    other.resize(420, 132);
+    await status("Unsupported terminal grid");
+    expect(await get()).toMatchObject({ cols: 420, rows: 132 });
     other.resize(90, 25);
     await paint(90, 25, true, "live fixture");
     expect(await get()).toMatchObject({ cols: 90, rows: 25 });
