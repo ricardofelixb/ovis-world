@@ -1,7 +1,7 @@
 story_id: e01s11
 title: "Remove Ovis notebooks and their shortcuts"
 spec: e01s11-remove-notebooks.md
-status: failing
+status: passing
 bcps: 2
 tasks:
   - id: 1
@@ -32,7 +32,7 @@ tasks:
     description: "Check for broken imports on both sides"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit"]
