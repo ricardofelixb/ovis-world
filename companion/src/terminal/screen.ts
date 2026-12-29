@@ -1,8 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { CELL_H, CELL_W, cursorState, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
   type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "./ghostty";
-import { isAbsolutePath, isFilePath } from "../ovis/files";
-import { fileUriPath } from "../ovis/protocol";
+import { fileUriPath, isAbsolutePath, isFilePath } from "./paths";
 import { encodeTerminalKey, encodeTerminalWheel, TerminalInputModeTracker, type TerminalInputModes } from "./encode";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";

@@ -1,3 +1,4 @@
+import { requestId as hireId } from "./ids";
 import type { Send } from "./server";
 
 export type HireMachine = { id: string; name: string; workspaces: { id: string; name: string }[]; agents: { kind: string; label: string }[] };
@@ -13,7 +14,7 @@ export type HireBackend = {
   hire(signal: AbortSignal, offered: HireMachine[], request: Selection | WorkspaceSelection): Promise<HireResult>;
 };
 
-export const hireId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
+export { hireId };
 export function validPath(value: unknown, allowEmpty = false): value is string {
   return typeof value === "string" && value.length <= 4096 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value) && (allowEmpty || value.trim().length > 0);
 }

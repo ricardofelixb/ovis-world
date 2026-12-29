@@ -1,9 +1,9 @@
 import type { NotesRequest } from "../ovis/extensions/notes";
 import type { DismissRequest } from "./dismiss";
 import type { HireRequest } from "./hire";
-import type { FileRequest } from "../ovis/files";
+import type { FileRequest } from "./files";
 import type { PreviewRequest } from "../ovis/preview";
-import type { PullsRequest } from "../ovis/pulls";
+import type { PullsRequest } from "./pulls";
 import type { UsageRequest } from "./usage";
 import type { VoicesRequest } from "./voices";
 import { validTerminalGrid, type TerminalAction } from "../terminal/input";

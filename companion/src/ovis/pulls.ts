@@ -1,38 +1,25 @@
-import { createHash } from "node:crypto";
+import { requestId } from "../ipc/ids";
+import { githubUrl } from "../ipc/pull-details";
+import { backoff, cardOrder, cardStatus, pageOf, pullId, CARDS, MAX_ITEMS, MAX_PAGE, MAX_READS, MAX_ROOMS, MAX_TITLE_CHARS,
+  ORDER, OVERVIEW_MS, PULL_MS, REVIEWS, STAMP_MS, type OpenRequest, type PullsRequest, type WatchRequest } from "../ipc/pulls";
 import type { PullRequestOverviewItem, PullRequestsOverviewResponse, PullRequestView } from "@ovis/protocol/pull-request";
 import { createHttpTransport, type HttpTransportOptions } from "@ovis/sdk/core";
 import { createHostClient } from "@ovis/sdk/host";
 import type { Send } from "../ipc/server";
 import { sanitizeText, type WorldModel } from "../model";
 import { pullPages } from "./extensions/github";
-import { hireId } from "../ipc/hire";
-import { githubUrl, pageDetails, viewDetails } from "./pull-details";
-
-interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string; page?: number }[]; paused: boolean; ahead?: string[] }
-interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string; full?: true }
-export type PullsRequest = WatchRequest | OpenRequest | { type: "prs.close"; id: string };
+import { pageDetails, viewDetails } from "./pull-details";
 
 // Every read runs `gh` on the room's PC.
-const OVERVIEW_MS = 120_000;
-const PULL_MS = 300_000;
 const MAX_OVERVIEW_BACKOFF_MS = 900_000;
 const MAX_PULL_BACKOFF_MS = 1_200_000;
-const STAMP_MS = 180_000;
 // Someone is looking at a picked-up card. Each `gh` run is given up on after 20 s.
 const CARD_READ_MS = 25_000;
-const MAX_READS = 4;
-const MAX_ROOMS = 3;
 const MAX_AHEAD = 16;
-const MAX_ITEMS = 500;
-const CARDS = 8;
-const MAX_PAGE = 64;
 // Reads go a little past the shown cards, or a ready one could hide behind the overflow.
 const CANDIDATES = 20;
-const MAX_TITLE_CHARS = 120;
 const REPO = /^[\w-][\w.-]{0,99}\/[\w-][\w.-]{0,99}$/;
 const NOTICES: Record<string, string> = { gh_missing: "gh_missing", gh_signed_out: "gh_signed_out" };
-const REVIEWS: Record<string, string> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "required" };
-const ORDER = ["ready", "blocked", "waiting", "draft"] as const;
 
 interface Room { machine: string; workspace: string; page: number; since: number; order: string[]; sent: string }
 interface Pull {
@@ -63,19 +50,12 @@ const facts = (p: Pull) => `${p.draft}|${p.checks}|${p.review}`;
 const failing = (p: Pull) => p.checks === "fail" || p.review === "CHANGES_REQUESTED";
 const checksOf = (view: PullRequestView) => ["fail", "pending"].find(state => view.checks.some(c => c.state === state)) ?? "pass";
 const machineId = (id: unknown): id is string => typeof id === "string" && /^[\w.-]{1,128}$/.test(id) && !/^\.+$/.test(id);
-const backoff = (every: number, failures: number, most: number) => Math.min(most, every * 2 ** Math.max(0, failures - 1));
 
-function status(p: Pull, now: number): { state: typeof ORDER[number]; reason?: string } {
-  if (p.draft) return { state: "draft" };
-  // Its own read counts until the overview tells something new.
+function status(p: Pull, now: number) {
+  // Its own read counts until the overview tells something new. Optional checks can still be running.
   const view = p.view?.facts === facts(p) ? p.view : undefined;
-  if (p.checks === "fail" || view?.checks === "fail") return { state: "blocked", reason: "checks_failed" };
-  if (p.view?.conflicts) return { state: "blocked", reason: "conflicts" };
-  if (failing(p)) return { state: "blocked", reason: "changes_requested" };
-  // GitHub also calls it mergeable while optional checks run. Never ready on the overview's word or on an old read.
-  if (view?.mergeable && view.checks === "pass" && p.checks !== "pending" && now - view.at < 2 * PULL_MS) return { state: "ready" };
-  if (p.checks === "pending" || view?.checks === "pending") return { state: "waiting", reason: "checks" };
-  return { state: "waiting", ...(p.review === "REVIEW_REQUIRED" && { reason: "review" }) };
+  return cardStatus(p.draft, p.checks === "fail" || view?.checks === "fail", p.view?.conflicts === true, p.review,
+    !!view?.mergeable && view.checks === "pass" && now - view.at < 2 * PULL_MS, p.checks === "pending" || view?.checks === "pending");
 }
 
 function listed(item: PullRequestOverviewItem | null): item is PullRequestOverviewItem {
@@ -130,12 +110,6 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   const reviewRequested = (machine: string, p: Pull) =>
     machine === "local" && !p.draft && !p.ended && pages.reviewRequested(p.repo, p.number);
 
-  function pageOf(room: Room, count: number) {
-    const pagesCount = Math.max(1, Math.ceil(count / CARDS));
-    const page = Math.min(room.page, pagesCount - 1);
-    return { page, pages: pagesCount, start: page * CARDS };
-  }
-
   function sorted(pc: Machine, room: Room) {
     const now = clock.now();
     const rank = (p: Pull) => {
@@ -145,13 +119,13 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       return ORDER.indexOf(state) + 1;
     };
     return [...pc.pulls.values()].filter(p => visible(room, p, now))
-      .sort((a, b) => rank(a) - rank(b) || b.number - a.number || (a.id < b.id ? -1 : 1));
+      .sort((a, b) => rank(a) - rank(b) || cardOrder(a, b));
   }
 
   // The overview can't show conflicts, and leaving it doesn't prove a merge.
   function candidates(pc: Machine, room: Room) {
     const all = sorted(pc, room);
-    const { start } = pageOf(room, all.length);
+    const { start } = pageOf(room.page, all.length);
     const picked = new Set<Pull>([...all.slice(0, CANDIDATES), ...all.slice(start, start + CANDIDATES)]);
     return [...picked].filter(p => !p.ended && (p.missing || !p.draft && !failing(p)));
   }
@@ -159,7 +133,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   /** The room's cards in order. One that merged, or left the list and isn't confirmed yet, keeps its slot. */
   function arranged(pc: Machine, room: Room) {
     const now = clock.now();
-    const { start } = pageOf(room, room.order.length);
+    const { start } = pageOf(room.page, room.order.length);
     const slots = room.order.slice(start, start + CARDS);
     const keeps = (p: Pull) => slots.includes(p.id) && (p.ended || p.missing && (p.reading || p.failures > 0 || p.next <= now));
     const pulls = sorted(pc, room).filter(p => !p.ended || slots.includes(p.id));
@@ -189,7 +163,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       if (!reading || pulls.length !== room.order.length || pulls.some(p => !room.order.includes(p.id))) {
         room.order = pulls.map(p => p.id);
       }
-      const { page, pages: pagesCount, start } = pageOf(room, room.order.length);
+      const { page, pages: pagesCount, start } = pageOf(room.page, room.order.length);
       const shown = room.order.slice(start, start + CARDS).map(id => pc.pulls.get(id)!);
       const after = room.order.slice(start + CARDS).map(id => pc.pulls.get(id)!).filter(p => !p.ended).length;
       const board = {
@@ -221,7 +195,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   function onBoard(machine: string, workspace: string, id: string) {
     const room = rooms.find(r => r.machine === machine && r.workspace === workspace);
     if (!room) return undefined;
-    const { start } = pageOf(room, room.order.length);
+    const { start } = pageOf(room.page, room.order.length);
     return room.order.slice(start, start + CARDS).includes(id) ? machines.get(machine)?.pulls.get(id) : undefined;
   }
 
@@ -265,7 +239,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   }
 
   function pickUp(msg: OpenRequest) {
-    if (!hireId(msg.id)) return;
+    if (!requestId(msg.id)) return;
     putBack();
     const pull = onBoard(msg.machine_id, msg.workspace_id, msg.card_id);
     if (!pull) return send({ type: "prs.detail", id: msg.id, failed: true });
@@ -284,7 +258,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     const present = new Set<string>();
     for (const item of items.slice(0, MAX_ITEMS)) {
       if (!listed(item)) continue;
-      const id = createHash("sha256").update(`${item.repo.toLowerCase()}#${item.number}`).digest("hex").slice(0, 16);
+      const id = pullId(`${item.repo.toLowerCase()}#${item.number}`);
       present.add(id);
       const known = pc.pulls.get(id);
       if (known?.ended) continue; // The host's cached overview can lag behind the pull request's own read.
