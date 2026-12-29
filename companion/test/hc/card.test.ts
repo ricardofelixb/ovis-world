@@ -192,6 +192,18 @@ test("talk refuses a sleeping Alma pane or a pane that blocks during transcripti
   expect(f.calls("terminal.send")).toEqual([]);
 });
 
+test("talk refuses a different harness that takes over the same terminal during transcription", async () => {
+  await using f = await fixture();
+  f.focus(null);
+  const held = Promise.withResolvers<void>();
+  f.transcribeGate(held.promise); f.talk(); f.take(1);
+  await until(() => f.tries() === 1);
+  f.update("status", "remote/t1", { status: { state: "idle", app: "codex" } });
+  held.resolve();
+  expect(await f.result()).toMatchObject({ error: changed });
+  expect(f.calls("terminal.send")).toEqual([]);
+});
+
 test("broadcast sends once per surviving lead and counts sleeping, dropped and departed leads", async () => {
   await using f = await fixture();
   f.focus(null);
