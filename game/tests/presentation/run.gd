@@ -88,7 +88,7 @@ func _hc_preview(session: SessionState, desk: Loader.DeskBinder, notice: Notice)
 	print("hc:seen-by-herdr")
 	while _finish_id(_row(session, KEY)) != 4:
 		await process_frame
-	assert(session.mirror.agents[KEY].finishSeen and cues.pose == &"idle" and not notice._card.visible)
+	assert(_row(session, KEY).get("attention") == "idle" and cues.pose == &"idle" and not notice._card.visible)
 	print("hc:verified")
 
 
