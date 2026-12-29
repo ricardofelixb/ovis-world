@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { HcRoster, type Terminal } from "../../src/hc/roster";
+import { discoverHc } from "../../src/hc/discovery";
+import { fakeHc, frame, rpc } from "../fake-hc";
+import { until } from "../voice/fake-engine";
 import { agentKind } from "../../src/hc/agents";
 import { emptyWorld, reduce, type OvisEvent } from "../../src/model";
 
@@ -124,6 +127,9 @@ test("distinguishes a disconnected machine and lost program from an exit", () =>
   roster.apply(event(1, "removed", "rohan/t7", {}));
   expect(world().agents["conv:rohan:t7"]?.freshness).toBe("stale");
   expect(events.some(e => e.kind === "dismiss")).toBe(false);
+  roster.missed({ seq: 1, terminals: [agent("t7", { turn: 4 })] });
+  expect(world().machines.rohan).toMatchObject({ state: "disconnected", freshness: "stale" });
+  expect(world().agents["conv:rohan:t7"]).toMatchObject({ freshness: "stale", target: null });
   roster.apply(event(2, "lost", "t7", { reason: "holder_lost" }));
   roster.apply(event(3, "status", "t7", { status: { state: "idle" } }));
   expect(roster.terminal("local", "t7")).toBeUndefined();
@@ -132,4 +138,172 @@ test("distinguishes a disconnected machine and lost program from an exit", () =>
   expect(world().agents["conv:local:t7"]?.freshness).toBe("live");
   roster.apply(event(5, "finished", "t7", { finished_ms: 500 }));
   expect(world().agents["conv:local:t7"]).toBeUndefined();
+});
+
+const shell = (address: string, parent: string) => agent(address, { parent, status: null, argv: ["sh"], foreground: null });
+
+test("helpers follow same-machine shell ancestry to the nearest agent and share the lead's room", () => {
+  const { roster, world } = setup();
+  const room = (id: string) => ({ "herdr.space": id });
+  roster.start({ seq: 0, terminals: [
+    agent("t7", { labels: room("local") }), agent("rohan/t7", { labels: room("remote") }),
+    shell("rohan/t8", "t7"), shell("rohan/t9", "rohan/t8"),
+    agent("rohan/t10", { parent: "t9", labels: room("child") }),
+    agent("rohan/t11", { parent: "rohan/t10", labels: room("grandchild") }),
+    agent("t12", { parent: "rohan/t7", labels: room("local") }),
+    shell("rohan/t13", "t14"), shell("rohan/t14", "rohan/t13"), agent("rohan/t15", { parent: "t13" }),
+  ] }, [{ name: "rohan", state: "connected" }]);
+  const get = (id: string) => world().agents[`conv:${id}`];
+  expect(get("rohan:t10")).toMatchObject({ parentKey: "conv:rohan:t7", workspaceId: "remote", workspaceLabel: "remote" });
+  expect(get("rohan:t11")).toMatchObject({ parentKey: "conv:rohan:t10", workspaceId: "remote" });
+  expect(get("rohan:t7")?.helpers).toEqual(["conv:rohan:t10"]);
+  expect(get("local:t7")?.helpers).toEqual([]);
+  expect(get("local:t12")?.parentKey).toBeNull();
+  expect(get("rohan:t15")?.parentKey).toBeNull();
+  roster.apply(event(1, "removed", "rohan/t7", {}));
+  expect(get("rohan:t10")).toMatchObject({ parentKey: null, workspaceId: "child" });
+  expect(get("rohan:t11")).toMatchObject({ parentKey: "conv:rohan:t10", workspaceId: "child" });
+});
+
+const rest = { name: "bash", argv: ["/bin/bash", "/home/test/alma-rest.sh"] };
+
+test("Alma rest keeps the last harness and stays idle even if there is an unseen turn", () => {
+  const { roster, events, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t1"),
+    shell("t2", "t9"), agent("t3", { cwd: "/other", status: { state: "sleeping" }, foreground: null }),
+  ] }, []);
+  expect(world().agents["conv:local:t3"]).toMatchObject({ resting: true, agentKind: "agent", attention: "idle" });
+  roster.apply(event(1, "foreground", "t1", rest));
+  roster.apply(event(2, "status", "t1", { status: null }));
+  roster.apply(event(3, "labels", "t1", { labels: { "herdr.seen": "0" } }));
+  roster.apply(event(4, "foreground", "t2", rest));
+  expect(world().agents["conv:local:t1"]).toMatchObject({ resting: true, agentKind: "claude", attention: "idle", snippet: "Sleeping" });
+  expect(world().agents["conv:local:t2"]).toMatchObject({ resting: true, agentKind: "agent", attention: "idle" });
+  expect(events.some(e => e.kind === "dismiss")).toBe(false);
+  roster.apply(event(5, "foreground", "t1", { name: "claude", argv: ["claude"] }));
+  roster.apply(event(6, "status", "t1", { status: { app: "claude", state: "idle", msg: "Awake" } }));
+  expect(world().agents["conv:local:t1"]).toMatchObject({ agentKind: "claude", attention: "done", snippet: "Awake" });
+  expect(world().agents["conv:local:t1"]?.resting).toBeUndefined();
+  roster.apply(event(7, "restarted", "t1", agent("t1", { created_ms: 500, status: null, foreground: rest })));
+  expect(world().agents["conv:local:t1"]?.agentKind).toBe("agent");
+});
+
+test("projects only supported labels and replaces metadata and snippet on updates", () => {
+  const { roster, events, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t7", {
+    title: "terminal title", status: { app: "claude", state: "idle", msg: "\x1b[31mSummarizing", title: "status title" },
+    labels: { "agent.model": "Sonnet", "agent.context": "42.5", "agent.effort": "high\npriority", "agent.quota": "1h", "herdr.seen": "0", other: "/private/secret" },
+  })] }, []);
+  const get = () => world().agents["conv:local:t7"]!;
+  expect(get()).toMatchObject({ modelLabel: "Sonnet", contextPercent: 43, effort: "high priority", quota: "1h", snippet: "Summarizing", attention: "done" });
+  expect(JSON.stringify(events)).not.toContain("/private/secret");
+  roster.apply(event(1, "labels", "t7", { labels: { "agent.context": "101", "herdr.seen": "3" } }));
+  expect(get()).not.toHaveProperty("modelLabel");
+  expect(get()).not.toHaveProperty("contextPercent");
+  expect(get()).not.toHaveProperty("effort");
+  expect(get()).not.toHaveProperty("quota");
+  expect(get().attention).toBe("idle");
+  roster.apply(event(2, "status", "t7", { status: { state: "idle", title: "status title" } }));
+  expect(get().snippet).toBe("status title");
+  roster.apply(event(3, "status", "t7", { status: null }));
+  expect(get().snippet).toBe("terminal title");
+});
+
+const garden = (name: string) => ({ spaces: [{ id: "garden", name, tabs: [{ id: "tab-garden", root: {
+  type: "row", children: ["t7", "t8"].map(terminal => ({ type: "block", content: { terminal } })),
+} }] }] });
+
+test("read-only discovery keeps the document room when a connected machine is renamed", async () => {
+  let name = "rohan";
+  const hc = await fakeHc({ terminals: [agent("rohan/t7")], onCall({ method, id, params }, peer) {
+    if (method === "machine.list") peer.write(rpc(id, { machines: [{ name, state: "connected" }] }));
+    else if (method === "doc.get") peer.write(rpc(id, { value: (params as { on?: string }).on === name ? garden("Garden") : null }));
+    else return;
+    return true;
+  } });
+  const owner = new AbortController();
+  let world = emptyWorld();
+  const task = discoverHc(() => ({ kind: "socket", path: hc.path }), owner.signal, event => {
+    world = reduce(world, event, { readOnly: true }).model;
+  }, () => {});
+  const send = (seq: number, type: string, terminal: string, data = {}) => {
+    hc.notify({ method: "event", params: event(seq, type, terminal, data) });
+  };
+  try {
+    await until(() => world.agents["conv:rohan:t7"]);
+    expect(world.agents["conv:rohan:t7"]?.workspaceLabel).toBe("Garden");
+    name = "mark";
+    send(1, "removed", "rohan/t7");
+    send(2, "created", "mark/t7", agent("mark/t7"));
+    // Another machine refresh under the same name must not read its document again.
+    send(3, "removed", "mark/t8");
+    send(4, "created", "mark/t9", agent("mark/t9"));
+    await until(() => world.agents["conv:mark:t9"]);
+    expect(world.agents["conv:mark:t7"]?.workspaceLabel).toBe("Garden");
+    expect(world.agents["conv:rohan:t7"]).toBeUndefined();
+    expect(hc.calls.filter(call => call.method === "doc.get").map(call => call.params)).toEqual([
+      { name: "herdr-app" }, { name: "herdr-app", on: "rohan" }, { name: "herdr-app", on: "mark" },
+    ]);
+  } finally {
+    owner.abort();
+    await task;
+    await hc.close();
+  }
+});
+
+test("read-only grouping reads once at connect, on matching remote doc changes and after missed", async () => {
+  const terminals = [agent("t7"), agent("t8"), agent("rohan/t7", { labels: { "herdr.space": "fallback" } }),
+    agent("rohan/t9", { labels: { "herdr.tab": "tab-garden" } })];
+  const machines = [{ name: "rohan", state: "connected" }, { name: "shire", state: "unreachable" }];
+  const docs = new Map<string | undefined, unknown>([[undefined, garden("Garden")], ["rohan", garden("Remote")]]);
+  let failRemote = false;
+  const hc = await fakeHc({ terminals, machines, onCall({ method, id, params }, peer) {
+    if (method !== "doc.get") return;
+    const { on } = params as { on?: string };
+    peer.write(failRemote && on ? frame(0, 0, JSON.stringify({ id, error: { code: -32000 } }))
+      : rpc(id, { value: docs.get(on), version: 1 }));
+    return true;
+  } });
+  const owner = new AbortController();
+  let state: string | undefined, world = emptyWorld();
+  const seen: OvisEvent[] = [];
+  const task = discoverHc(() => ({ kind: "socket", path: hc.path }), owner.signal, event => {
+    seen.push(event);
+    world = reduce(world, event, { readOnly: true }).model;
+  }, value => { state = value; });
+  const label = (pane: string) => world.agents[`conv:${pane}`]?.workspaceLabel;
+  const docEvent = (seq: number, name: string) => hc.notify({ method: "event", params: { seq, type: "doc", data: { name, machine: "rohan" } } });
+  const reads = () => hc.calls.filter(call => call.method === "doc.get").map(call => call.params);
+  const local = { name: "herdr-app" }, remote = { ...local, on: "rohan" };
+  try {
+    await until(() => state === "connected");
+    expect(reads()).toEqual([local, remote]);
+    expect([label("local:t7"), label("local:t8"), label("rohan:t7"), label("rohan:t9")])
+      .toEqual(["Garden", "Garden", "Remote", "Remote"]);
+    docs.set("rohan", garden("Remote renamed"));
+    docEvent(1, "other-app");
+    docEvent(2, "herdr-app");
+    await until(() => label("rohan:t9") === "Remote renamed");
+    expect(reads()).toEqual([local, remote, remote]);
+    expect(label("local:t7")).toBe("Garden");
+    failRemote = true;
+    docEvent(3, "herdr-app");
+    await until(() => label("rohan:t7") === "fallback");
+    expect(label("rohan:t9")).toBe("orchard");
+    failRemote = false;
+    docs.set(undefined, garden("Local after missed"));
+    docs.set("rohan", { spaces: "unrecognized" });
+    hc.notify({ method: "missed", params: { seq: 4, terminals } });
+    await until(() => label("local:t7") === "Local after missed");
+    expect(label("rohan:t7")).toBe("fallback");
+    expect(reads()).toEqual([local, remote, remote, remote, local, remote]);
+    expect(seen.at(-1)?.kind).toBe("snapshot");
+    expect(hc.calls.map(call => call.method)).toEqual([
+      "hello", "events.subscribe", "machine.list", "doc.get", "doc.get", "doc.get", "doc.get", "machine.list", "doc.get", "doc.get",
+    ]);
+  } finally {
+    owner.abort();
+    await task;
+    await hc.close();
+  }
 });

@@ -65,7 +65,7 @@ test("no config: waits for a private core, streams patches and starts over on re
     const key = "conv:local:t7";
     expect(Object.keys(joined()?.agents ?? {})).toEqual([key, "conv:rohan:t7"]);
     expect(JSON.stringify(joined())).not.toContain("/private/");
-    expect(hc.calls.map(c => c.method)).toEqual(["hello", "events.subscribe", "machine.list"]);
+    expect(hc.calls.map(c => c.method)).toEqual(["hello", "events.subscribe", "machine.list", "doc.get", "doc.get"]);
     expect(hc.calls[1]?.params).toEqual({});
     const patch = () => client.frames.findLast(f => f.type === "world.patch");
     const start = performance.now();
@@ -85,6 +85,9 @@ test("no config: waits for a private core, streams patches and starts over on re
     expect(dimmed?.op === "put" && dimmed.value.freshness).toBe("stale");
     await until(() => client.state() === "connected");
     expect(joined()?.agents[key]?.terminalId).toBe("t7:500");
+    expect(hc.calls.filter(c => c.method === "doc.get").map(c => c.params)).toEqual([0, 1, 2].flatMap(() => [
+      { name: "herdr-app" }, { name: "herdr-app", on: "rohan" },
+    ]));
     hc.notify(update(1, "finished", "t7", {}));
     await until(() => client.frames.some(f => f.type === "world.patch" && f.ops.some(op => op.key === key && op.op === "remove")));
   } finally { await hc.close(); }

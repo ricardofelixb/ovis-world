@@ -1,16 +1,17 @@
-import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { MachineRoster, OvisEvent, RosterRow } from "../model";
+import { paneSnippet, sanitizeContextPercent, sanitizeSnippet, type MachineRoster, type OvisEvent, type RosterRow } from "../model";
 import { agentKind, agentLabel } from "./agents";
+import { roomOf, type RoomDocument } from "./rooms";
 
 export type Publish = (event: OvisEvent) => void;
-type Status = { app?: string | null; state: string };
+type Status = { app?: string | null; state: string; msg?: string | null; title?: string | null };
 export type Terminal = {
   address: string;
   state: "live" | "finished";
   created_ms: number;
   cwd: string;
   argv: string[];
+  parent?: string | null;
   pid?: number | null;
   reason?: string | null;
   foreground?: { pid?: number; name: string; argv: string[]; cwd?: string | null } | null;
@@ -33,28 +34,62 @@ export type TerminalSnapshot = { seq: number; terminals: Terminal[] };
 export type TerminalEvent = { seq: number; type: string; terminal?: string; data: unknown };
 
 type Link = Omit<MachineRoster, "rows">;
+type Documents = Map<string | undefined, RoomDocument>;
 const now = () => Math.floor(performance.now());
-const workspaceSalt = randomBytes(32);
 const lost = (terminal: Terminal) => terminal.state === "live" && terminal.pid == null && !!terminal.reason;
+const isResting = (terminal: Terminal) => terminal.status?.state === "sleeping"
+  || !!terminal.foreground?.argv.some(arg => arg.split(/[\\/]/).at(-1) === "alma-rest.sh");
 
-function row(machineId: string, paneId: string, terminal: Terminal): RosterRow | undefined {
-  if (terminal.state !== "live" || lost(terminal)) return;
-  const kind = agentKind(terminal);
-  if (!kind) return;
-  const cwd = terminal.foreground?.cwd || terminal.cwd;
-  const workspaceId = "hc-" + createHash("sha256").update(workspaceSalt).update(cwd).digest("hex").slice(0, 24);
-  const folder = cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
-  const workspaceLabel = Bun.stripANSI(folder).replace(/[\p{Cc}\p{Cf}]/gu, "").slice(0, 64).replace(/\p{Cs}/gu, "").trim();
+function row(machineId: string, paneId: string, terminal: Terminal, doc: RoomDocument | undefined,
+  kind: string, resting: boolean): RosterRow {
+  const { status, labels } = terminal;
+  const room = roomOf({ address: paneId, cwd: terminal.cwd, labels }, doc);
   const terminalId = `${paneId}:${terminal.created_ms}`;
-  const status = terminal.status?.state ?? Object.values(terminal.records ?? {})[0]?.state ?? "unknown";
+  const word = status?.state ?? Object.values(terminal.records ?? {})[0]?.state ?? "unknown";
+  const snippet = resting ? "Sleeping" : sanitizeSnippet(status?.msg)
+    ?? paneSnippet({ terminal_title: status?.title }) ?? paneSnippet({ terminal_title: terminal.title });
+  const context = labels?.["agent.context"]?.trim();
+  const seen = labels?.["herdr.seen"];
   return {
-    paneId, terminalId, conversationId: paneId, workspaceId, tabId: paneId,
-    ...(workspaceLabel && { workspaceLabel }),
-    agent: kind, label: agentLabel(kind), status: status === "error" ? "blocked" : status,
+    paneId, terminalId, conversationId: paneId, workspaceId: room.id, workspaceLabel: room.name, tabId: paneId,
+    agent: kind, label: agentLabel(kind), status: resting ? "idle" : word === "error" ? "blocked" : word,
+    ...(resting && { resting: true }), snippet, modelLabel: labels?.["agent.model"],
+    contextPercent: context ? sanitizeContextPercent(Number(context)) : undefined,
+    effort: labels?.["agent.effort"], quota: labels?.["agent.quota"],
+    ...(seen !== undefined && { labels: { "herdr.seen": seen } }),
     target: { machineId, paneId, binding: terminalId }, targetRefusal: null, session: null,
     turn: terminal.turn, finish_id: terminal.turn, finish_epoch: String(terminal.created_ms),
     changed_at: terminal.status_ms ?? undefined,
   };
+}
+
+function inheritRooms(rows: RosterRow[]) {
+  const byPane = new Map(rows.map(row => [row.paneId, row]));
+  const leads = new Map<RosterRow, RosterRow>();
+  for (const row of rows) {
+    const path = new Set<RosterRow>();
+    let lead = row;
+    while (!leads.has(lead)) {
+      if (path.has(lead)) {
+        // Match seating's deterministic lead if parent links contain a cycle.
+        let inCycle = false;
+        for (const member of path) {
+          if (member === lead) inCycle = true;
+          if (inCycle && member.paneId < lead.paneId) lead = member;
+        }
+        break;
+      }
+      path.add(lead);
+      if (!lead.parent_pane_id) break;
+      lead = byPane.get(lead.parent_pane_id)!;
+    }
+    lead = leads.get(lead) ?? lead;
+    for (const member of path) leads.set(member, lead);
+  }
+  return rows.map(row => {
+    const lead = leads.get(row)!;
+    return row === lead ? row : { ...row, workspaceId: lead.workspaceId, workspaceLabel: lead.workspaceLabel };
+  });
 }
 
 export class HcRoster {
@@ -63,6 +98,8 @@ export class HcRoster {
   private links = new Map<string, Link>();
   private published = new Map<string, MachineRoster>();
   private seated = new Map<string, string>();
+  private harnesses = new Map<string, { created: number; kind: string }>();
+  private documents: Documents = new Map();
   private readonly direct: Link;
 
   constructor(id: string, name: string, private readonly publish: Publish) {
@@ -90,17 +127,43 @@ export class HcRoster {
     this.terminals = new Map(terminals.map(terminal => [terminal.address, terminal]));
   }
 
-  start(snapshot: TerminalSnapshot, machines: Machine[]) {
+  start(snapshot: TerminalSnapshot, machines: Machine[], documents: Documents = new Map()) {
     this.replace(snapshot);
     this.readMachines(machines);
+    this.documents = documents;
+    this.pruneHarnesses();
     this.publishSnapshot();
   }
 
-  missed(snapshot: TerminalSnapshot) {
-    if (snapshot.seq < this.seq) return;
+  canReplace(seq: number) { return seq >= this.seq; }
+
+  missed(snapshot: TerminalSnapshot, machines?: Machine[], documents = this.documents) {
+    if (!this.canReplace(snapshot.seq)) return;
     this.replace(snapshot);
+    if (machines) this.readMachines(machines);
+    this.documents = documents;
+    this.pruneHarnesses();
     const next = this.rosters();
     if (!isDeepStrictEqual(next, this.published)) this.publishSnapshot(next);
+  }
+
+  hasConnectedMachine(on?: string) {
+    return this.links.get(on === undefined ? this.direct.id : this.remoteId(on))?.state === "connected";
+  }
+
+  updateDocument(on: string | undefined, document: RoomDocument) {
+    this.documents.set(on, document);
+    const id = on === undefined ? this.direct.id : this.remoteId(on);
+    if (this.links.has(id)) this.publishRoster(id, this.rosters(id).get(id)!);
+  }
+
+  private pruneHarnesses() {
+    for (const [address, { created }] of this.harnesses) {
+      const link = this.links.get(this.location(address).machineId);
+      if (!link || (link.state === "connected" && this.terminals.get(address)?.created_ms !== created)) {
+        this.harnesses.delete(address);
+      }
+    }
   }
 
   private readMachines(machines: Machine[]) {
@@ -118,8 +181,13 @@ export class HcRoster {
 
   isNew(seq: number) { return seq > this.seq; }
 
-  updateMachines(machines: Machine[]) {
+  updateMachines(machines: Machine[], documents?: Documents) {
     this.readMachines(machines);
+    this.pruneHarnesses();
+    for (const [on, document] of documents ?? []) this.documents.set(on, document);
+    for (const on of this.documents.keys()) {
+      if (!this.hasConnectedMachine(on)) this.documents.delete(on);
+    }
     for (const id of this.published.keys()) {
       if (this.links.has(id)) continue;
       this.published.delete(id);
@@ -138,12 +206,42 @@ export class HcRoster {
     for (const [address, terminal] of this.terminals) {
       const { machineId, paneId } = this.location(address);
       const machine = rosters.get(machineId);
-      if (machine?.state !== "connected") continue;
-      const next = row(machineId, paneId, terminal);
-      if (next) machine.rows.push(next);
+      if (machine?.state !== "connected" || terminal.state !== "live" || lost(terminal)) continue;
+      const resting = isResting(terminal);
+      const remembered = this.harnesses.get(address);
+      const kind = resting ? (remembered?.created === terminal.created_ms ? remembered.kind : "agent") : agentKind(terminal);
+      if (!kind) continue;
+      if (!resting) this.harnesses.set(address, { created: terminal.created_ms, kind });
+      const doc = this.documents.get(machineId === this.direct.id ? undefined : machine.name);
+      machine.rows.push(row(machineId, paneId, terminal, doc, kind, resting));
     }
-    for (const machine of rosters.values()) machine.rows.sort((a, b) => a.paneId.localeCompare(b.paneId));
+    for (const machine of rosters.values()) {
+      this.linkParents(machine);
+      machine.rows = inheritRooms(machine.rows).sort((a, b) => a.paneId.localeCompare(b.paneId));
+    }
     return rosters;
+  }
+
+  private linkParents(machine: MachineRoster & { rows: RosterRow[] }) {
+    const prefix = machine.id === this.direct.id ? "" : `${machine.name}/`;
+    const byAddress = new Map(machine.rows.map(row => [prefix + row.paneId, row]));
+    const throughShell = new Map<string, RosterRow | undefined>();
+    for (const [address, row] of byAddress) {
+      const path = new Set<string>();
+      let parent = this.terminals.get(address)?.parent;
+      let found: RosterRow | undefined;
+      while (parent) {
+        const qualified = parent.includes("/") ? parent : prefix + parent;
+        if (this.location(qualified).machineId !== machine.id || path.has(qualified)) break;
+        found = byAddress.get(qualified);
+        if (found) break;
+        if (throughShell.has(qualified)) { found = throughShell.get(qualified); break; }
+        path.add(qualified);
+        parent = this.terminals.get(qualified)?.parent;
+      }
+      for (const shell of path) throughShell.set(shell, found);
+      if (found && found !== row) row.parent_pane_id = found.paneId;
+    }
   }
 
   private publishSnapshot(machines: Map<string, MachineRoster> = this.rosters()) {
@@ -184,10 +282,13 @@ export class HcRoster {
     const previous = this.terminals.get(address);
     const { machineId } = this.location(address);
     if (type === "created" || type === "restarted") {
-      this.terminals.set(address, { ...data as Terminal, address });
+      const current = { ...data as Terminal, address };
+      if (current.created_ms !== previous?.created_ms) this.harnesses.delete(address);
+      this.terminals.set(address, current);
     } else if (previous) {
       if (type === "removed" || type === "finished") {
         this.terminals.delete(address);
+        if (this.links.get(machineId)?.state === "connected") this.harnesses.delete(address);
         this.dismiss(address, previous);
       } else if (type === "foreground") {
         this.terminals.set(address, { ...previous, foreground: data as Terminal["foreground"] });
@@ -201,7 +302,8 @@ export class HcRoster {
     } else return;
     if (!this.links.has(machineId)) return;
     const current = this.terminals.get(address);
-    if (previous && current && (type === "status" || type === "foreground") && !lost(current) && !agentKind(current)) {
+    if (previous && current && (type === "status" || type === "foreground") && !lost(current)
+      && !isResting(current) && !agentKind(current)) {
       this.dismiss(address, previous);
     }
     this.publishRoster(machineId, this.rosters(machineId).get(machineId)!);

@@ -89,6 +89,28 @@ func _patch(peer: Peer, key: String, fields: Dictionary) -> void:
 		"ops":[{"op":"put", "collection":"agents", "key":key, "value":row.merged(fields, true)}]})
 
 
+func test_alma_sleep_and_wake_update_the_same_desk_without_a_preview() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var lead := _lead(0).merged({"attention":"idle", "agentKind":"pi", "capabilities":{}, "plan":null}, true)
+	lead.erase("previewStamp")
+	var key: String = lead.key
+	_snapshot(peer, {key:lead})
+	var seat := binder.seating.location(key)
+	var screen: Idle = binder.stations[seat.y - 1].screen
+	check(screen.text.is_empty(), "awake idle desk has no fallback")
+	_snapshot(peer, {key:lead.merged({"resting":true, "snippet":"Sleeping"})})
+	check(binder.seating.location(key) == seat, "sleeping agent keeps its desk")
+	check(screen.text == "Sleeping" and screen.lines == PackedStringArray(["Sleeping"]), "sleeping message is visible on the desk")
+	_snapshot(peer, {key:lead})
+	check(binder.seating.location(key) == seat and screen.text.is_empty(), "waking clears the message without moving the agent")
+	binder._poll_previews(10000)
+	check(_reads(peer).is_empty(), "sleeping message needs no preview read")
+	room.free()
+
+
 func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]

@@ -1,11 +1,19 @@
 import { expect, test } from "bun:test";
 import { emptyWorld, reduce, type RosterRow } from "../../src/model";
+import { seenTurnOf, shownStatusOfWord } from "../../src/model/status";
 import { machine, row } from "./roster";
 
 function world(fields: Partial<RosterRow>) {
   return reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row(fields)])] }).model;
 }
 const key = "conv:local:orbit";
+
+test("an absent or invalid seen label is different from an explicit zero", () => {
+  expect(seenTurnOf(undefined)).toBeNull();
+  expect(seenTurnOf({ "herdr.seen": "" })).toBeNull();
+  expect(shownStatusOfWord("idle", 3, {})).toBe("idle");
+  expect(shownStatusOfWord("idle", 3, { "herdr.seen": "0" })).toBe("done");
+});
 
 test("the seen label compares terminal turns, not bridge finish IDs", () => {
   for (const [status, turn, expected] of [

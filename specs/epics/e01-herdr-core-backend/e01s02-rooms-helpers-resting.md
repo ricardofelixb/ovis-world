@@ -48,7 +48,7 @@ Interruption point: N/A
 6a. The document doesn't place the terminal. Use `herdr.space` as the room ID, or resolve `herdr.tab` against a known tab in the same machine's document. Prefer the space name, then the part of `where` before " / ", then the ID.
 6b. There is no document and no label. The room is the terminal's start folder.
 6c. A sleeping status or `alma-rest.sh` keeps the agent seated, idle, with the snippet "Sleeping". Normal input wakes it; no Alma CLI or private state.
-6d. A machine's line drops. Its desks dim and return with the line.
+6d. A machine's line drops. The companion retains its roster records as stale, the machine and its floors dim, and its desks clear until the machine returns.
 6e. The document has an unknown shape. World ignores it and uses the labels.
 
 ### 7. Interface elements [draft]
@@ -121,7 +121,7 @@ Scenario: Sleeping Alma pane (6c)
 Scenario: Lost machine (6d)
   Given a remote machine with agents
   When  `machine.list` says unreachable
-  Then  its desks dim and are not removed
+  Then  the companion retains its roster records as stale, its machine and floors dim, and its desks clear until it returns
 
 Scenario: Unknown document (6e)
   Given a `herdr-app` value that is not spaces and tabs

@@ -8,7 +8,7 @@ tasks:
     description: "Move the status and seen rules into the model"
     verify: "bun test --cwd companion test/model"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Resolve rooms from the document, the label and the folder"
     verify: "bun test --cwd companion test/hc/rooms.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Add helpers, resting panes, labels and lost machines to the roster"
     verify: "bun test --cwd companion test/hc/roster.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Check a real document, label and parent chain, and that the document version is unchanged"
     verify: "tools/hc-live.sh rooms"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Assert read-only grouping on connect, remote doc change and missed events"
     verify: "bun test --cwd companion test/hc/roster.test.ts -t read-only"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["Security Review"]
@@ -48,7 +48,7 @@ tasks:
     description: "Check companion and machine-local seating"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests/presentation/seating"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
