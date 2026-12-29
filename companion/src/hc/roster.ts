@@ -181,9 +181,10 @@ export class HcRoster {
 
   isNew(seq: number) { return seq > this.seq; }
 
-  updateMachines(machines: Machine[]) {
+  updateMachines(machines: Machine[], documents?: Documents) {
     this.readMachines(machines);
     this.pruneHarnesses();
+    for (const [on, document] of documents ?? []) this.documents.set(on, document);
     for (const on of this.documents.keys()) {
       if (!this.hasConnectedMachine(on)) this.documents.delete(on);
     }

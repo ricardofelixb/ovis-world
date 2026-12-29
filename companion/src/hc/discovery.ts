@@ -17,13 +17,19 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
   const machines = async () => (await client.call<{ machines: Machine[] }>("machine.list", {},
     AbortSignal.any([signal, AbortSignal.timeout(5000)]))).machines;
   let requested = 0, applied = 0;
+  const openingDocuments = new Map<string | undefined, ReturnType<typeof readDocument>>();
   async function refreshMachines(publish = true) {
     const revision = ++requested;
     const current = await machines();
     // A scheduled poll must not overwrite a newer read made for a removal or missed snapshot.
     if (signal.aborted || revision < applied) return;
     applied = revision;
-    if (publish) roster.updateMachines(current);
+    if (publish) {
+      const names = connectedNames(current).filter(on => !roster.hasConnectedMachine(on));
+      const documents = names.length ? await readDocuments(names, readOpeningDocument) : undefined;
+      if (signal.aborted || revision < applied) return;
+      roster.updateMachines(current, documents);
+    }
     return current;
   }
 
@@ -35,9 +41,17 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
     } catch { return readRooms(undefined); }
   }
 
-  async function readDocuments(current: Machine[]) {
-    const names = new Set([undefined, ...current.filter(m => m.state === "connected").map(m => m.name)]);
-    return new Map(await Promise.all([...names].map(async on => [on, await readDocument(on)] as const)));
+  function readOpeningDocument(on?: string) {
+    const pending = openingDocuments.get(on);
+    if (pending) return pending;
+    const read = readDocument(on).finally(() => openingDocuments.delete(on));
+    openingDocuments.set(on, read);
+    return read;
+  }
+
+  const connectedNames = (current: Machine[]) => current.filter(m => m.state === "connected").map(m => m.name);
+  async function readDocuments(names: (string | undefined)[], read = readDocument) {
+    return new Map(await Promise.all([...new Set(names)].map(async on => [on, await read(on)] as const)));
   }
 
   async function drain() {
@@ -53,7 +67,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
             if (!roster.canReplace(params.seq)) continue;
             const current = await refreshMachines(false);
             if (!current) continue;
-            const documents = await readDocuments(current);
+            const documents = await readDocuments([undefined, ...connectedNames(current)]);
             if (!signal.aborted) roster.missed(params, current, documents);
           } else if (roster.isNew(params.seq)) {
             if (params.type === "doc") {
@@ -97,7 +111,7 @@ async function observe(client: Client, roster: HcRoster, signal: AbortSignal, co
     close: client.close,
   });
   const current = await machines();
-  const documents = await readDocuments(current);
+  const documents = await readDocuments([undefined, ...connectedNames(current)]);
   signal.throwIfAborted();
   roster.start(initial, current, documents);
   connected();
