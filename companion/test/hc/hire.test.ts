@@ -4,7 +4,7 @@ import { hcHire } from "../../src/hc/hire";
 import { HcRoster, type Terminal } from "../../src/hc/roster";
 import { readRooms, roomOf } from "../../src/hc/rooms";
 import { emptyWorld, reduce } from "../../src/model";
-import { fakeHc, frame, rpc } from "../fake-hc";
+import { fakeHc, rpc, rpcError } from "../fake-hc";
 
 const lead = (address: string): Terminal => ({ address, argv: ["pi"], state: "live", created_ms: 1, cwd: "/fallback" });
 const exec = (output: string, code = 0) => ({ code, timed_out: false, truncated: false, stdout: Buffer.from(output).toString("base64") });
@@ -30,13 +30,16 @@ async function setup() {
       peer.write(rpc(id, exec(output, state.folderError ? 1 : 0)));
     } else if (method === "terminal.run") {
       if (state.run === "lost") peer.destroy();
-      else if (state.run === "failed") peer.write(frame(0, 0, JSON.stringify({ id, error: { data: { kind: "spawn_failed" } } })));
+      else if (state.run === "failed") peer.write(rpcError(id, "spawn_failed", "No such file or directory"));
+      else if (state.run === "holder lost") peer.write(rpcError(id, "spawn_failed", "the holder did not answer"));
+      else if (state.run === "unavailable" || state.run === "internal") peer.write(rpcError(id, state.run));
       else peer.write(rpc(id, { ...lead(state.address), cwd: (params as { cwd: string }).cwd,
         reason: state.run === "pending" ? "spawn_pending" : null }));
     } else if (method === "terminal.wait") {
       peer.write(rpc(id, { terminal: p.terminal, status: state.wait, ended: state.wait !== "timeout", reason: state.wait === "timeout" ? "timeout" : "status" }));
     } else if (method === "terminal.send") {
       if (state.send === "lost") peer.destroy();
+      else if (state.send !== "ok") peer.write(rpcError(id, state.send));
       else peer.write(rpc(id, { turn: 1, started: true }));
     } else return;
     return true;
@@ -99,7 +102,7 @@ test.each(["blocked", "timeout"])("an unready agent (%s) stays started without a
   expect(f.calls("terminal.send")).toEqual([]);
 }));
 
-test.each(["pending", "lost", "failed"])("a %s run never triggers a second launch", run => fixture(async f => {
+test.each(["pending", "lost", "failed", "unavailable", "internal", "holder lost"])("a %s run never triggers a second launch", run => fixture(async f => {
   f.state.run = run;
   expect(await f.actions.hire(f.signal, await f.offered(), room)).toMatchObject({ status: run === "failed" ? "failed" : "unknown" });
   expect(f.calls("terminal.run")).toHaveLength(1);
@@ -113,9 +116,10 @@ test("a disappeared harness fails without leaving a terminal", () => fixture(asy
   expect(f.calls("terminal.run")).toEqual([]);
 }));
 
-test("a lost send reply leaves delivery unknown; no retry", () => fixture(async f => {
-  f.state.send = "lost";
-  expect(await f.actions.hire(f.signal, await f.offered(), room)).toMatchObject({ status: "started", message_state: "unknown" });
+test.each(["lost", "unavailable", "status_mismatch"])("assignment is attempted once when send reports %s", send => fixture(async f => {
+  f.state.send = send;
+  expect(await f.actions.hire(f.signal, await f.offered(), room)).toMatchObject({ status: "started",
+    message_state: send === "status_mismatch" ? "failed" : "unknown" });
   expect(f.calls("terminal.run")).toHaveLength(1);
   expect(f.calls("terminal.send")).toHaveLength(1);
 }));

@@ -18,6 +18,8 @@ export function frame(channel: number, kind: number, payload: Uint8Array | strin
   return Buffer.concat([header, bytes]);
 }
 export const rpc = (id: number, value: unknown) => frame(0, 0, JSON.stringify(result(id, value)));
+export const rpcError = (id: number, kind: string, message = "Rejected by hc") => frame(0, 0,
+  JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message, data: { kind } } }));
 export const hello = (id: number) => line(result(id, { generation: 1, framed: true, core }));
 
 export async function fakeHc(options: {
