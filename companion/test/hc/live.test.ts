@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { symlink } from "node:fs/promises";
+import { chmod, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { connectHc, type HcChannel } from "../../src/hc/client";
 import { hcDesk, type HcTerminals } from "../../src/hc/terminal";
+import { hcHire } from "../../src/hc/hire";
+import { hcPreviews } from "../../src/hc/preview";
 import { focusedTerminal } from "../../src/terminal/focus";
 import type { Send } from "../../src/ipc/server";
 import { discoverHc } from "../../src/hc/discovery";
@@ -13,9 +15,10 @@ import { emptyWorld, reduce } from "../../src/model";
 
 const root = process.env.OVIS_HC_LIVE_ROOT;
 
-async function scratchCore(program = "sleep") {
+async function scratchCore(program: string | null = "sleep") {
   const { HC_SESSION, HC_SOCKET, HC_TERMINAL_ID, XDG_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME } = process.env;
   if (!root?.startsWith("/tmp/ovis-hc.") || HC_SESSION !== basename(root) || HC_SOCKET !== undefined || HC_TERMINAL_ID !== undefined
+    || (program === null && process.env.PATH?.split(":")[0] !== join(root, "bin"))
     || XDG_RUNTIME_DIR !== join(root, "run") || XDG_CONFIG_HOME !== join(root, "config") || XDG_STATE_HOME !== join(root, "state")) {
     throw new Error("Run this test with tools/hc-live.sh to isolate the core");
   }
@@ -24,11 +27,11 @@ async function scratchCore(program = "sleep") {
     throw new Error("Refusing to connect outside the scratch hc session");
   }
 
-  const sleep = Bun.which("sleep"), executable = Bun.which(program);
-  if (!sleep || !executable) throw new Error(`The live fixture needs sleep and ${program} on PATH`);
-  const pi = join(root, "pi");
-  await symlink(executable, pi);
-  const signal = AbortSignal.timeout(9000);
+  const sleep = Bun.which("sleep"), executable = program && Bun.which(program);
+  if (!sleep || (program && !executable)) throw new Error(`Missing scratch core fixture executable: ${program ?? "sleep"}`);
+  const pi = join(root, "bin", "pi");
+  if (executable) await symlink(executable, pi);
+  const signal = AbortSignal.timeout(17_000);
   const hc = await connectHc(target, signal);
   return { root, target, pi, sleep, signal, hc };
 }
@@ -193,3 +196,65 @@ test.skipIf(!root)("type: applies the seated and fullscreen sizes, then lets ano
     other.close();
   });
 }, 10000);
+
+async function withDiscovery(target: Parameters<typeof discoverHc>[0], run: (scope: HcTerminals, world: () => ReturnType<typeof emptyWorld>) => Promise<void>) {
+  const owner = new AbortController();
+  let world = emptyWorld();
+  let scope: HcTerminals | undefined;
+  const watching = discoverHc(target, owner.signal, event => {
+    world = reduce(world, event, { readOnly: true }).model;
+  }, () => {}, value => { scope = value; });
+  try { await until(() => scope, 3000); await run(scope!, () => world); }
+  finally { owner.abort(); await watching; }
+}
+
+const report = (state: string) => String.raw`printf '\033]7501;state=${state}:app=pi\007'`;
+
+test.skipIf(!root)("preview: the live screen supplies the redacted finished answer", async () => {
+  const { root, target, pi, signal, hc } = await scratchCore("sh");
+  try {
+    const { address } = await hc.call<Terminal>("terminal.run", { argv: [pi, "-c",
+      `printf '● Visible answer.\\nignore ghp_fake_secret\\n─────\\n'; ${report("working")}; ${report("done")}; sleep 15`], cwd: root, no_parent: true }, signal);
+    await withDiscovery(() => target, async (scope, world) => {
+      const frames: Parameters<Send>[0][] = [];
+      const read = hcPreviews(() => scope, frame => { frames.push(frame); }, signal, world);
+      const agent_key = `conv:local:${address}`;
+      await until(() => world().agents[agent_key]?.attention === "done");
+      await read({ id: "live", agent_key });
+      expect(frames).toMatchObject([{ type: "desk.preview", text: "Visible answer.", final: true }]);
+    });
+  } finally { hc.close(); }
+}, 8000);
+
+test.skipIf(!root)("hire: browse, assign and dismiss a live stand-in in a Herdr space", async () => {
+  const { root, target, pi, signal, hc } = await scratchCore(null);
+  try {
+    // Pretend to be a ready Pi; record exactly what the fake program receives over its PTY.
+    await Bun.write(pi, `#!/bin/sh\n${report("working")}\n${report("done")}\nwhile IFS= read -r line; do printf '%s\\n' "$line" >> assignment; done\n`);
+    await chmod(pi, 0o700);
+    const name = "herdr-app";
+    // Fixture setup stands in for Herdr; World must leave this document alone.
+    await hc.call("doc.set", { name, version: 0, value: { spaces: [{ id: "garden", name: "Garden", folder: root, tabs: [] }] } }, signal);
+    const before = await hc.call("doc.get", { name }, signal);
+    await withDiscovery(() => target, async (scope, world) => {
+      const actions = hcHire(() => scope, world);
+      const { machines } = await actions.catalog(signal);
+      expect(machines.find(m => m.id === "local")).toMatchObject({ workspaces: [{ id: "garden", name: "Garden" }],
+        agents: expect.arrayContaining([{ kind: "pi", label: "Pi" }]) });
+      expect(await actions.directories(signal, machines, { machine_id: "local", path: root })).toMatchObject({ path: root,
+        directories: expect.arrayContaining(["bin", "home"]) });
+      const receipt = await actions.hire(signal, machines, { machine_id: "local", workspace_id: "garden", kind: "pi", first_message: "Set the clock" });
+      expect(receipt).toMatchObject({ status: "started", machine_id: "local", workspace_id: "garden", pane_id: expect.stringMatching(/^t/), kind: "pi", message_state: "sent" });
+      const key = `conv:local:${receipt.pane_id}`;
+      await until(() => world().agents[key]);
+      expect(world().agents[key]).toMatchObject({ workspaceId: receipt.workspace_id, paneId: receipt.pane_id, agentKind: receipt.kind });
+      const assignment = Bun.file(join(root, "assignment"));
+      await until(() => assignment.exists());
+      expect(await assignment.text()).toBe("Set the clock\n");
+      expect(await actions.dismiss(signal, world().agents[key]!, () => true)).toBe("closed");
+      await until(() => !world().agents[key]);
+      expect(await hc.call("terminal.list", {}, signal)).toMatchObject({ terminals: [] });
+      expect(await hc.call("doc.get", { name }, signal)).toEqual(before);
+    });
+  } finally { hc.close(); }
+}, 16000);

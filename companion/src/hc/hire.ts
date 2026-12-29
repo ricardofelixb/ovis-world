@@ -127,7 +127,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       } catch (error) { return word(error) ? { status: "failed" } : unknown; }
       const prefix = machine.on === undefined ? "" : `${machine.on}/`;
       const pane_id = terminal?.address?.slice(prefix.length);
-      if (!terminal?.address?.startsWith(prefix) || !pane_id || !/^t\d+$/.test(pane_id) || terminal.reason === "spawn_pending") return unknown;
+      if (!terminal?.address?.startsWith(prefix) || !pane_id || !/^t[0-9a-z]+$/.test(pane_id) || terminal.reason === "spawn_pending") return unknown;
       if (!isLiveTerminal(terminal)) return { status: "failed" };
       const workspace_id = space ?? roomOf({ address: terminal.address, cwd }).id;
       const result = { status: "started", machine_id, workspace_id, pane_id, kind };
@@ -142,7 +142,9 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
         ready = wait.status;
       } catch { return { ...result, message_state: "failed" }; }
       try {
-        const sent = await scope.client.call<{ turn: number }>("terminal.send", { ...target, text: first_message, if: ready }, signal);
+        // hc 0.1.23's conditional send does not accept the `done` status.
+        const sent = await scope.client.call<{ turn: number }>("terminal.send",
+          { ...target, text: first_message, ...(ready === "idle" && { if: ready }) }, signal);
         return { ...result, message_state: Number.isSafeInteger(sent?.turn) ? "sent" : "unknown" };
       } catch (error) { return { ...result, message_state: word(error) ? "failed" : "unknown" }; }
     },
