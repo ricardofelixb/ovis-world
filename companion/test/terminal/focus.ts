@@ -12,6 +12,7 @@ type Frame = ScreenFrame
   | { type: "world.snapshot"; agents: Record<string, AgentRecord>; machines: Record<string, MachineRecord> }
   | { type: "terminal.state"; ready: boolean; input_id: string }
   | { type: "desk.terminal.status"; message: string }
+  | { type: "image.end"; clip_id: number; error: string }
   | { type: "heartbeat" };
 
 const root = await mkdtemp(join(tmpdir(), "world-focus-"));
@@ -66,6 +67,12 @@ try {
     const grant = frames.find(f => f.type === "terminal.state" && f.ready);
     assert(grant?.type === "terminal.state" && grant.input_id);
     const { input_id } = grant;
+    const clip_id = 4;
+    send({ type: "image.begin", agent_key, input_id, clip_id });
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    ws.send(Buffer.concat([Buffer.from([1, 0, 0, 0, clip_id, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0]), png]));
+    await until(() => frames.some(f => f.type === "image.end" && f.clip_id === clip_id && f.error));
+    // The same grant must still accept keys after the unsupported paste ends.
     const enter = { type: "terminal.key", agent_key, input_id, key: "Enter", text: "", shift: false, ctrl: false, alt: false };
     send({ ...enter, input_id: "stale" });
     send({ ...enter, key: "", text: "hello" });
