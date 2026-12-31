@@ -39,7 +39,7 @@ async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: 
     replay: () => speech.replay(scope, world.agents[key]!, request),
     screen: (value: string) => { screen = value; }, readGate: (pending: Promise<unknown>) => { readGate = pending; },
     transcript(answer: string, user = prompt) {
-      transcript = answer ? [["user", user], ["assistant", answer]].map(([role, text]) =>
+      transcript = answer ? [...(user ? [["user", user]] : []), ["assistant", answer]].map(([role, text]) =>
         JSON.stringify({ type: "message", message: { role, content: [{ type: "text", text }] } })).join("\n") : "";
     },
     update(type: string, data: object) { roster.apply({ seq: ++seq, type, terminal: address, data }); speech.sync(); },
@@ -72,9 +72,28 @@ test.each(["Talk", "Replay"])("%s speaks the verified transcript without reading
   expect(f.calls.map(c => c.method)).not.toContain("terminal.read");
 });
 
-test.each(["unavailable", "previous prompt"])("Talk uses a clean screen when the transcript is %s", async reason => {
+test("Replay speaks the verified transcript after its prompt leaves the tail", async () => {
+  await using f = await fixture({ state: "done" }, undefined, true);
+  f.transcript("Only the transcript has this reply.", "");
+  f.replay();
+  expect(await f.done()).toMatchObject({ text: "Only the transcript has this reply." });
+  expect(f.calls.map(c => c.method)).not.toContain("terminal.read");
+});
+
+test("Talk does not speak an unmatched transcript tail or an earlier screen reply", async () => {
+  await using f = await fixture({ state: "done" }, undefined, true);
+  f.transcript("Earlier transcript reply.", "");
+  f.screen("❯ An earlier prompt\n● Earlier screen reply.\n─────");
+  f.answer(); f.update("turn", { turn: 3, state: "done" });
+  expect(await f.done()).toMatchObject({ text: "", final: true });
+  expect(f.spoken).toEqual([]);
+  expect(f.calls.map(c => c.method)).toContain("terminal.read");
+});
+
+test.each(["unavailable", "previous prompt", "missing its prompt"])("Talk uses a clean screen when the transcript is %s", async reason => {
   await using f = await fixture({ state: "done" }, undefined, true);
   if (reason === "previous prompt") f.transcript("Wrong reply.", "An earlier prompt");
+  if (reason === "missing its prompt") f.transcript("Unmatched reply.", "");
   f.screen(`› ${prompt}\n• Turn them slowly.\n  \`\`\`sh\n  echo raw code\n  \`\`\`\n› Draft\n  gpt-5.5 · ~/project\n  ← for key hints`);
   f.answer(); f.update("turn", { turn: 3, state: "done" });
   expect(await f.done()).toMatchObject({ text: "Turn them slowly.", error: "" });

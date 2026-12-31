@@ -59,6 +59,19 @@ test.each(["claude", "pi"] as const)("%s ignores tool results and reasoning, and
     .toEqual({ prompt: "Check the dial", text: expected, command: "Read file" });
 });
 
+test("a bounded Claude tail can carry commentary, steps and a final answer without the user record", () => {
+  const prompt = { type: "user", message: { role: "user", content: "Check the dial" } };
+  const reply = (content: unknown[], stop_reason: string) => ({ type: "assistant", message: { role: "assistant", content, stop_reason } });
+  const output = { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "x".repeat(262144) }] } };
+  const note = reply([text("I am checking the dial."), { type: "tool_use", name: "Read", input: { file_path: "/repo/src/dial.ts" } }], "tool_use");
+  const tail = jsonl(prompt, output, note, reply([text(prose)], "end_turn")).slice(-262144);
+  expect(tail).not.toContain("Check the dial");
+  expect(parseTranscript("claude", tail, false)).toEqual({ prompt: "", text: expected, command: "Read file" });
+  expect(parseTranscript("claude", tail, true)).toMatchObject({ prompt: "", text: "I am checking the dial.",
+    work: { steps: ["Reading src/dial.ts"] } });
+  expect(parseTranscript("claude", jsonl(output), false)).toBeUndefined();
+});
+
 test("Antigravity uses planner output and named steps, never thinking or raw arguments", () => {
   const row = (type: string, fields: object) => ({ type, created_at: stamp, ...fields });
   const rows = [row("USER_INPUT", { content: "Check the dial" }),
