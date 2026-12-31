@@ -14,7 +14,7 @@ const bottom = /^[└╰┗╚]/u;
 const boxLine = /^[│┃║]/u;
 const codexFooter = /^(?:←|\? for shortcuts\b|\d+% context left\b|⚠\s*\d+\s*warnings?\b)|\s·\s/u;
 const spinner = /^(?:Working|Thinking|Loading|Reasoning|Reconnecting|Waiting for background terminals?)(?:[.!…\s]*$|\s*\(|[.…]{1,3})|\besc to interrupt\b/i;
-const invocation = /^(?:\$ |(?:You ran|Ran|Running) (?=[\w./~"'-]+(?:\s+[-/]|\s+\S+\s|$))|(?=(?:bash|sh|zsh|bun|npm|pnpm|yarn|git|gh|rg|grep|cat|ls|cd|curl|echo|python3?|node)\s+\S))/;
+const invocation = /^(?:\$ |(?:You ran|Ran) (?=\S)|(?:Running )?(?=(?:[\w./~-]+\/)?(?:bash|sh|zsh|bun|npm|pnpm|yarn|git|gh|rg|grep|cat|ls|cd|curl|echo|python3?|node)\s+\S))/;
 const toolChrome = /^(?:Explored|Called|Edited|Updated Plan)(?:\s|$)/;
 
 export function cleanLine(line: string): string {
@@ -25,7 +25,8 @@ export function cleanLine(line: string): string {
 export const statusText = (value?: string | null) => value?.split(/\r?\n/).map(cleanLine).filter(Boolean).join(" ") ?? "";
 
 export function screenProse(value?: string | null) {
-  return prose(value?.split(/\r?\n/).filter(line => !chrome(line.trim())).join("\n") ?? "");
+  const rows = proseRows(Bun.stripANSI(value ?? "").split(/\r?\n/));
+  return prose(rows.filter(line => !chrome(line.trim())).join("\n"));
 }
 
 function chrome(line: string) {
@@ -57,8 +58,12 @@ export function lastPrompt(screen: string) {
   return line ? prose(line.slice(1).trimStart(), 200) : "";
 }
 
+function unpad(line: string) {
+  return line.replace(/^ {1,3}(?=\S)/, "").trimEnd();
+}
+
 export function recentSteps(screen: string, max = 3) {
-  const lines = screenBody(screen);
+  const lines = proseRows(screenBody(screen).map(unpad));
   const steps = new Set<string>();
   for (let i = lines.length - 1; i >= 0 && steps.size < max; i--) {
     const line = lines[i]!.trim();
@@ -83,7 +88,7 @@ export function lastAnswer(screen: string, prompt?: string) {
     lines = lines.slice(at + 1);
   }
   // Remove code before looking for prompt and tool markers inside the answer.
-  const rows = lines.map(line => line.replace(/^ {1,3}(?=\S)/, "").trimEnd());
+  const rows = lines.map(unpad);
   const safe = proseRows(rows.map(line => line.replace(answerMark, "")));
   const answer: string[] = [];
   for (let i = rows.length - 1; i >= 0; i--) {

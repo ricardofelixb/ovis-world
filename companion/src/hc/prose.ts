@@ -9,7 +9,7 @@ const standalone = /^(?:(?:https?|file):\/\/\S+|`?(?:(?:[\w.-]+\/)+|[~.]?\/|\.\.
 
 // Keep row boundaries until the screen reader has selected the answer block.
 export function proseRows(lines: string[]) {
-  let fence = "", diff = false;
+  let fence = "", diff = false, pem = false;
   return lines.map(line => {
     const marker = /^\s*(?:>\s*)?(`{3,}|~{3,})/.exec(line)?.[1];
     if (marker) {
@@ -17,7 +17,13 @@ export function proseRows(lines: string[]) {
       else if (marker[0] === fence[0] && marker.length >= fence.length) fence = "";
       return "";
     }
-    if (fence || indented.test(line)) return "";
+    if (fence) return "";
+    if (/-----BEGIN [A-Z0-9 ]+-----/.test(line)) pem = true;
+    if (pem) {
+      if (/-----END [A-Z0-9 ]+-----/.test(line)) pem = false;
+      return "";
+    }
+    if (indented.test(line)) return "";
     if (/^\s*(?:diff --git |index [a-f0-9]+\.\.|--- \S|\+\+\+ \S|@@ )/.test(line)) diff = true;
     if (diff && line.trim()) return "";
     diff = false;
