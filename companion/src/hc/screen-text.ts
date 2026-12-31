@@ -14,7 +14,8 @@ const bottom = /^[└╰┗╚]/u;
 const boxLine = /^[│┃║]/u;
 const codexFooter = /^(?:←|\? for shortcuts\b|\d+% context left\b|⚠\s*\d+\s*warnings?\b)|\s·\s/u;
 const spinner = /^(?:Working|Thinking|Loading|Reasoning|Reconnecting|Waiting for background terminals?)(?:[.!…\s]*$|\s*\(|[.…]{1,3})|\besc to interrupt\b/i;
-const invocation = /^(?:\$ |(?:You ran|Ran) (?=\S)|(?:Running )?(?=(?:[\w./~-]+\/)?(?:bash|sh|zsh|bun|npm|pnpm|yarn|git|gh|rg|grep|cat|ls|cd|curl|echo|python3?|node)\s+\S))/;
+const invocation = /^(?:\$ |(?:You ran|Ran) (?=\S)|Running\s*\(\s*|(?:Running )?(?=(?:[\w./~-]+\/)?(?:bash|sh|zsh|bun|npm|pnpm|yarn|git|gh|rg|grep|cat|ls|cd|curl|echo|python3?|node)\s+\S))/;
+const shellSyntax = /["'`|;&]|\b(?:bun\s+-e|sh\s+-c)\b/;
 const toolChrome = /^(?:Explored|Called|Edited|Updated Plan)(?:\s|$)/;
 
 export function cleanLine(line: string): string {
@@ -71,10 +72,14 @@ export function recentSteps(screen: string, max = 3) {
     if (!stepMark.test(line)) continue;
     const body = line.replace(stepMark, "");
     if (spinner.test(body)) continue;
-    const command = body.match(invocation);
-    const step = command ? describeCommand(body.slice(command[0].length))[1]
-      : !answerMark.test(line) && !toolChrome.test(body) ? prose(body, 80) : "";
-    if (step) steps.add(step);
+    const prefix = body.match(invocation)?.[0];
+    if (prefix !== undefined) {
+      const command = body.slice(prefix.length);
+      steps.add(describeCommand(prefix.trimEnd().endsWith("(") ? command.replace(/\)$/, "") : command)[1]);
+    } else if (!answerMark.test(line) && !toolChrome.test(body) && !shellSyntax.test(body)) {
+      const step = prose(body, 80);
+      if (step) steps.add(step);
+    }
   }
   return [...steps].reverse();
 }
