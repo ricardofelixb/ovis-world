@@ -10,14 +10,21 @@ import { stubEngine, until } from "../voice/fake-engine";
 
 const key = "conv:hc:remote:t1", address = "remote/t1", prompt = "How do the dials work?";
 
-async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: number) {
+async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: number, verified = false) {
   const owner = new AbortController();
   const frames: Record<string, unknown>[] = [], spoken: string[] = [], packets: Buffer[] = [];
   let world = emptyWorld(), seq = 0, screen = `❯ ${prompt}\n● Turn them slowly.\nToken ghp_not_a_real_secret\n─────`, readGate: Promise<unknown> | undefined;
-  const record: Terminal = { address, status, state: "live", created_ms: 123, cwd: "/tmp", argv: ["pi"], turn: 2 };
+  let transcript = "";
+  const record: Terminal = { address, status, state: "live", created_ms: 123, cwd: "/tmp", argv: ["pi"], turn: 2,
+    ...(verified && { labels: { "alma.session": "pi:id:talk-session" } }) };
   const roster = new HcRoster("local", "Local", event => { world = reduce(world, event).model; });
   roster.start({ seq, terminals: [record] }, [{ name: "remote", state: "connected" }]);
   const hc = await fakeHc({ onCall({ method, id }, peer) {
+    if (method === "machine.exec") {
+      void Promise.resolve(readGate).then(() => peer.write(rpc(id, { code: transcript ? 0 : 1, truncated: false, timed_out: false,
+        stdout: Buffer.from(transcript).toString("base64"), stderr: "" })));
+      return true;
+    }
     if (method !== "terminal.read") return;
     void Promise.resolve(readGate).then(() => { peer.write(rpc(id, { text: screen, how: "screen", complete: true })); });
     return true;
@@ -31,6 +38,10 @@ async function fixture(status: Terminal["status"] = { state: "idle" }, waitMs?: 
     answer: (turn = 2) => speech.answer(scope, world.agents[key]!, request, turn, prompt),
     replay: () => speech.replay(scope, world.agents[key]!, request),
     screen: (value: string) => { screen = value; }, readGate: (pending: Promise<unknown>) => { readGate = pending; },
+    transcript(answer: string, user = prompt) {
+      transcript = answer ? [["user", user], ["assistant", answer]].map(([role, text]) =>
+        JSON.stringify({ type: "message", message: { role, content: [{ type: "text", text }] } })).join("\n") : "";
+    },
     update(type: string, data: object) { roster.apply({ seq: ++seq, type, terminal: address, data }); speech.sync(); },
     async done() { await until(() => frames.some(f => f.final === true)); return frames.at(-1); },
     async [Symbol.asyncDispose]() { owner.abort(); await hc.close(); },
@@ -48,6 +59,43 @@ test("speech waits for a later turn, reads no history, and redacts credentials",
   expect(f.calls.filter(c => c.method === "terminal.read").map(c => c.params)).toEqual([{ terminal: address, lines: 0 }]);
   expect(f.spoken).toEqual(["Turn them slowly."]);
   expect(f.packets.length).toBeGreaterThan(0);
+});
+
+test.each(["Talk", "Replay"])("%s speaks the verified transcript without reading the screen", async mode => {
+  await using f = await fixture({ state: "done" }, undefined, true);
+  f.transcript("The transcript has the reply.\n```sh\necho raw code\n```\nhttps://user:password@example.invalid");
+  if (mode === "Talk") { f.answer(); f.update("turn", { turn: 3, state: "done" }); }
+  else f.replay();
+  expect(await f.done()).toMatchObject({ text: "The transcript has the reply.", error: "" });
+  expect(f.spoken).toEqual(["The transcript has the reply."]);
+  expect(f.calls.find(c => c.method === "machine.exec")?.params).toMatchObject({ on: "remote" });
+  expect(f.calls.map(c => c.method)).not.toContain("terminal.read");
+});
+
+test.each(["unavailable", "previous prompt"])("Talk uses a clean screen when the transcript is %s", async reason => {
+  await using f = await fixture({ state: "done" }, undefined, true);
+  if (reason === "previous prompt") f.transcript("Wrong reply.", "An earlier prompt");
+  f.screen(`› ${prompt}\n• Turn them slowly.\n  \`\`\`sh\n  echo raw code\n  \`\`\`\n› Draft\n  gpt-5.5 · ~/project\n  ← for key hints`);
+  f.answer(); f.update("turn", { turn: 3, state: "done" });
+  expect(await f.done()).toMatchObject({ text: "Turn them slowly.", error: "" });
+  expect(f.calls.filter(c => ["machine.exec", "terminal.read"].includes(c.method)).map(c => c.method))
+    .toEqual(["machine.exec", "terminal.read"]);
+});
+
+test.each(["binding", "turn"])("discards a transcript when the %s changes during speech read", async change => {
+  await using f = await fixture({ state: "done" }, undefined, true);
+  const held = Promise.withResolvers<void>();
+  f.readGate(held.promise);
+  f.transcript("Wrong reply.");
+  f.replay();
+  try {
+    await until(() => f.calls.some(c => c.method === "machine.exec"));
+    if (change === "binding") f.update("restarted", { address, status: { state: "done" }, state: "live", created_ms: 456, cwd: "/tmp", argv: ["pi"], turn: 2 });
+    else f.update("turn", { turn: 3, state: "done" });
+  } finally { held.resolve(); }
+  expect(await f.done()).toMatchObject({ text: "", final: true });
+  expect(f.spoken).toEqual([]);
+  expect(f.calls.map(c => c.method)).not.toContain("terminal.read");
 });
 
 test("Talk speaks after a three-minute turn with the default wait", async () => {
