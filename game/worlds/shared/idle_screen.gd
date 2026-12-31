@@ -415,6 +415,6 @@ func _draw() -> void:
 		draw_string(sans, Vector2(MARGIN, y), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, _ink)
 		y += LINE_STEP
 	if command:
-		var label := command if _tool.search(command) else "$ " + command
+		var label := "$ " + command if _command.search(command) else command
 		draw_string(_mono_font(), Vector2(MARGIN, top + BODY_HEIGHT + COMMAND_BASELINE), label,
 			HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, COMMAND_SIZE, MINT)
