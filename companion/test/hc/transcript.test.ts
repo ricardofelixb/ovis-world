@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ExecClient } from "../../src/hc/exec";
@@ -88,17 +88,15 @@ test("Antigravity uses planner output and named steps, never thinking or raw arg
 const sandboxes: string[] = [];
 afterEach(() => { for (const dir of sandboxes.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-test("one read-only probe uses the requested machine and exact session ID, not the newest transcript", async () => {
+function probeFixture() {
   const home = mkdtempSync(join(tmpdir(), "hc-transcript-"));
   sandboxes.push(home);
   const put = (name: string, body: string) => {
     const path = join(home, name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, body);
+    return path;
   };
-  const dir = ".codex/sessions/2026/08/20";
-  put(`${dir}/rollout-2026-08-20T10-00-00-exact-id.jsonl`, jsonl(message("user", "Check it"), message("assistant", "The dial works.", "final_answer")));
-  put(`${dir}/rollout-2026-08-20T10-00-01-unrelated-id.jsonl`, jsonl(message("user", "Other session"), message("assistant", "Wrong reply.", "final_answer")));
   let calls = 0;
   const client = { async call(method: string, params: { argv: string[]; on?: string; timeout: number }) {
     calls++;
@@ -112,12 +110,68 @@ test("one read-only probe uses the requested machine and exact session ID, not t
   } } as ExecClient;
   const terminal: Terminal = { address: "remote:pane", cwd: "/repo", created_ms: 1, state: "live", argv: ["codex"] };
   const signal = new AbortController().signal;
-  expect(await readTranscript(client, "remote", terminal, "codex", false, signal)).toBeUndefined();
-  expect(calls).toBe(0);
-  expect(await readTranscript(client, "remote", { ...terminal, labels: { "alma.session": "claude:id:exact-id" } }, "codex", false, signal)).toBeUndefined();
-  expect(await readTranscript(client, "remote", { ...terminal, labels: { "alma.session": "codex:id:exact-id" } }, "codex", false, signal))
+  return { home, put, calls: () => calls, read: (kind: string, metadata: Partial<Terminal> = {}) =>
+    readTranscript(client, "remote", { ...terminal, ...metadata }, kind, false, signal) };
+}
+
+function codexRollouts(f: ReturnType<typeof probeFixture>) {
+  const dir = ".codex/sessions/2026/08/20";
+  const parent = f.put(`${dir}/rollout-2026-08-20T10-00-00-exact-id.jsonl`, jsonl(message("user", "Check it"), message("assistant", "The dial works.", "final_answer")));
+  const child = f.put(`${dir}/rollout-2026-08-20T10-00-01-unrelated-id.jsonl`, jsonl(message("user", "Other session"), message("assistant", "Wrong reply.", "final_answer")));
+  return { parent, child };
+}
+
+test("one read-only probe uses the requested machine and exact session ID, not the newest transcript", async () => {
+  const f = probeFixture();
+  codexRollouts(f);
+  expect(await f.read("codex")).toBeUndefined();
+  expect(f.calls()).toBe(0);
+  expect(await f.read("codex", { labels: { "alma.session": "claude:id:exact-id" } })).toBeUndefined();
+  expect(await f.read("codex", { labels: { "alma.session": "codex:id:exact-id" } }))
     .toEqual({ prompt: "Check it", text: "The dial works.", command: "" });
-  expect(calls).toBe(1);
-  expect(await readTranscript(client, "remote", { ...terminal, argv: ["codex", "--resume", "missing-id"] }, "codex", false, signal)).toBeUndefined();
-  expect(calls).toBe(2);
+  expect(f.calls()).toBe(1);
+  expect(await f.read("codex", { argv: ["codex", "--resume", "missing-id"] })).toBeUndefined();
+  expect(f.calls()).toBe(2);
+});
+
+test.skipIf(process.platform !== "linux")("Codex selects the exact session before considering multiple open rollouts", async () => {
+  const f = probeFixture();
+  const { parent, child } = codexRollouts(f);
+  const fds = [openSync(parent, "r"), openSync(child, "r")];
+  const foreground = { pid: process.pid, name: "codex", argv: ["codex"] };
+  try {
+    expect(await f.read("codex", { foreground })).toBeUndefined();
+    expect(await f.read("codex", { foreground, labels: { "alma.session": "codex:id:exact-id" } }))
+      .toMatchObject({ text: "The dial works." });
+    expect(await f.read("codex", { foreground: { ...foreground, argv: ["codex", "resume", "exact-id"] } }))
+      .toMatchObject({ text: "The dial works." });
+  } finally { for (const fd of fds) closeSync(fd); }
+  const single = openSync(parent, "r");
+  try {
+    expect(await f.read("codex", { foreground, labels: { "alma.session": "codex:id:missing-id" } }))
+      .toMatchObject({ text: "The dial works." });
+  } finally { closeSync(single); }
+});
+
+test("Codex resolves a positional resume ID, not a similarly worded prompt", async () => {
+  const f = probeFixture();
+  codexRollouts(f);
+  expect(await f.read("codex", { argv: ["codex", "-m", "model", "resume", "exact-id"] })).toMatchObject({ text: "The dial works." });
+  expect(await f.read("codex", { argv: ["codex", "--", "resume", "exact-id"] })).toBeUndefined();
+  expect(await f.read("codex", { argv: ["codex", "exec", "resume", "exact-id"] })).toBeUndefined();
+  expect(await f.read("codex", { argv: ["codex", "-m", "resume", "exact-id"] })).toBeUndefined();
+});
+
+test("Pi resolves --session-id using the configured and default session directories", async () => {
+  const f = probeFixture();
+  const reply = (body: string) => jsonl({ type: "message", message: { role: "assistant", content: [text(body)] } });
+  f.put("custom sessions/stamp_exact-id.jsonl", reply("Custom directory reply."));
+  f.put(".pi/agent/sessions/--repo--/stamp_default-id.jsonl", reply("Default directory reply."));
+  const argv = ["env", `PI_CODING_AGENT_SESSION_DIR=${join(f.home, "custom sessions")}`, "pi"];
+  expect(await f.read("pi", { argv: [...argv, "--session-id", "exact-id"] })).toMatchObject({ text: "Custom directory reply." });
+  expect(await f.read("pi", { argv: [...argv, "--session-id=default-id"] })).toMatchObject({ text: "Default directory reply." });
+  expect(await f.read("pi", { argv: ["pi", "--session", "default-id"] })).toMatchObject({ text: "Default directory reply." });
+  expect(await f.read("pi", { argv: ["pi", "--session-id", "exact-id"] })).toBeUndefined();
+  f.put(".pi/agent/sessions/--repo--/stamp_exact-id.jsonl", reply("Duplicate ID reply."));
+  expect(await f.read("pi", { argv: [...argv, "--session-id", "exact-id"] })).toBeUndefined();
 });
