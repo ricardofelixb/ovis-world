@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.1.3](https://github.com/ricardofelixb/ovis-world/compare/v0.1.2...v0.1.3) (2026-12-31)
+
+
+### Features
+
+* **hc:** add screen previews, hiring, and dismissal ([#394](https://github.com/ricardofelixb/ovis-world/issues/394)) ([236c24a](https://github.com/ricardofelixb/ovis-world/commit/236c24a74ce01666b28bf306b7d85996bf733838))
+* **hc:** open files and read PR boards through herdr-core ([#396](https://github.com/ricardofelixb/ovis-world/issues/396)) ([5eeb282](https://github.com/ricardofelixb/ovis-world/commit/5eeb2825c7e0f33b5250828bc3624de64c2e5af5))
+* **hc:** seat live herdr-core agents by default ([#390](https://github.com/ricardofelixb/ovis-world/issues/390)) ([490cae3](https://github.com/ricardofelixb/ovis-world/commit/490cae3712a7b725177ff7abb45090f5f063da1a))
+* **hc:** show Herdr rooms, helpers, and resting agents ([#392](https://github.com/ricardofelixb/ovis-world/issues/392)) ([caaf235](https://github.com/ricardofelixb/ovis-world/commit/caaf235b25d979efbc06c690393ee7652684e873))
+* **hc:** support local dictation, image paste, and roaming voice ([#395](https://github.com/ricardofelixb/ovis-world/issues/395)) ([f39ee9f](https://github.com/ricardofelixb/ovis-world/commit/f39ee9ff636ca4f2e32a5920d4abcb68db632c8c))
+* **hc:** watch and type in herdr-core terminals ([#393](https://github.com/ricardofelixb/ovis-world/issues/393)) ([d85c182](https://github.com/ricardofelixb/ovis-world/commit/d85c18207b0150ad8c923de845c0e9407519c7b5))
+
+
+### Bug Fixes
+
+* **hc:** read agent transcripts for clean previews and speech ([#401](https://github.com/ricardofelixb/ovis-world/issues/401)) ([fd57e1f](https://github.com/ricardofelixb/ovis-world/commit/fd57e1ffd08f2cfac3fe16da3b44489b6f8bf714))
+* **hc:** restore machine, workspace, tab names, and desk previews ([#400](https://github.com/ricardofelixb/ovis-world/issues/400)) ([7047844](https://github.com/ricardofelixb/ovis-world/commit/70478443347fc0f8acd3dcc8d85488202b8967db))
+
+
+### Refactoring
+
+* **hc:** remove notebooks and show agent quota labels ([#397](https://github.com/ricardofelixb/ovis-world/issues/397)) ([b3f3979](https://github.com/ricardofelixb/ovis-world/commit/b3f3979d79279bc40a4166b730f4c23a3970398a))
+* **hc:** remove Ovis backend, SDK, and build dependencies ([#398](https://github.com/ricardofelixb/ovis-world/issues/398)) ([5e69f3e](https://github.com/ricardofelixb/ovis-world/commit/5e69f3e09783a4e52fc50c1036fcc0d828c761b9))
+
 ## [0.1.2](https://github.com/ricardofelixb/ovis-world/compare/v0.1.1...v0.1.2) (2026-12-27)
 
 
