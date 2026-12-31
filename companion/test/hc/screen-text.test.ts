@@ -15,6 +15,21 @@ for (const [harness, expected] of [
   });
 }
 
+test("unbordered Codex composer, footer, code and diffs stay out of the answer", () => {
+  const screen = ["› Update the dials", "", "• The dials now turn smoothly.", "  ```ts", "  const raw = true;", "  ```",
+    "      const indented = true;", "  diff --git a/dials.ts b/dials.ts", "  --- a/dials.ts", "  +++ b/dials.ts",
+    "  @@ -1 +1 @@", "   unchanged code", "  -remove()", "  +add()", "", "  Try them again.", "",
+    "› Ask Codex to do anything", "  gpt-5.5 high · 85% context left · ~/project", "  ← for key hints", ""].join("\n");
+  expect(lastPrompt(screen)).toBe("Update the dials");
+  expect(lastAnswer(screen)).toBe("The dials now turn smoothly.\n\nTry them again.");
+});
+
+test("fallback never shows shell invocations or spinners as prose or steps", () => {
+  const screen = "› Check the dials\n• Looking at the dials now.\n• Ran bash -lc 'ls -la'\n⎿ /tmp/dials\n• Working... (3s • esc to interrupt)\n›";
+  expect(lastAnswer(screen)).toBe("Looking at the dials now.");
+  expect(recentSteps(screen)).toEqual(["Searching the code"]);
+});
+
 const passwordOnly = "redis://:example-password@localhost:6379/0";
 
 test("redact a password-only URL from a screen answer", () => {
@@ -30,7 +45,7 @@ test("recover the last prose past tool chrome without crossing the latest prompt
   const tool = `\n─────\n⎿ Read the map\n✓ ${passwordOnly}\n\n${input}`;
   expect(lastAnswer(`❯ Look around\nThe trail is open.${tool}`)).toBe("The trail is open.");
   expect(lastAnswer(`❯ Look around\nThe trail is open.${tool}`, "Look around")).toBe("The trail is open.");
-  expect(lastAnswer(`● Old answer.\n❯ Look around${tool}`)).toBe("Read the map");
+  expect(lastAnswer(`● Old answer.\n❯ Look around${tool}`)).toBe("");
   expect(lastAnswer(`❯ Look around\n⎿ ${passwordOnly}\n${input}`)).toBe("");
 });
 
@@ -39,7 +54,7 @@ test("extract and cap the latest visible prompt and three recent clean steps", (
   const screen = `> Earlier request\n› ${request}🌿\n○ Too old\n▸ Loading\n⏺ ${step}🌿\n✓ Finished reading\n⎿ ${passwordOnly}\n╭─────╮\n│ › Draft goes here │\n╰─────╯`;
   expect(lastPrompt(screen)).toBe(request);
   expect(lastPrompt(`❯ ${passwordOnly}\n─────\n❯`)).toBe("");
-  expect(recentSteps(screen)).toEqual(["Loading", step, "Finished reading"]);
+  expect(recentSteps(screen)).toEqual(["Too old", step, "Finished reading"]);
   expect(recentSteps(screen, 1)).toEqual(["Finished reading"]);
   expect(recentSteps(screen, 0)).toEqual([]);
 });
