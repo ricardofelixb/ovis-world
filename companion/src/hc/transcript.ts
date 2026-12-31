@@ -99,7 +99,7 @@ export function parseTranscript(kind: string, tail: string, working: boolean): T
 // Resolve only a process-owned descriptor or an exact per-terminal session ID.
 // Keep this POSIX for hc machines that don't have Bun (or Python) installed.
 const probe = String.raw`
-kind=$1 pid=$2 id=$3 pi_dir=$4
+kind=$1 pid=$2 id=$3 pi_dir=$4 pi_override=$5
 unique() { awk 'NF && !seen[$0]++ { path=$0; n++ } END { if (n==1) print path; else if (n>1) exit 1 }'; }
 descriptors() {
   [ -n "$pid" ] || return 0
@@ -129,40 +129,65 @@ from_id() {
   case "$kind" in
     codex) find "$HOME/.codex/sessions" -type f -name "rollout-????-??-??T??-??-??-$id.jsonl" ;;
     claude) for p in "$HOME"/.claude/projects/*/"$id.jsonl"; do [ ! -L "$p" ] && [ -f "$p" ] && printf '%s\n' "$p"; done ;;
-    pi) for p in "$HOME/.pi/agent/sessions/$pi_dir/"*_"$id.jsonl"; do [ ! -L "$p" ] && [ -f "$p" ] && printf '%s\n' "$p"; done ;;
+    pi) for dir in "$pi_override" "$HOME/.pi/agent/sessions/$pi_dir"; do
+      [ -n "$dir" ] || continue
+      for p in "$dir/"*_"$id.jsonl"; do [ ! -L "$p" ] && [ -f "$p" ] && printf '%s\n' "$p"; done
+    done ;;
     agy) p="$HOME/.gemini/antigravity-cli/brain/$id/.system_generated/logs/transcript.jsonl"
       [ ! -L "$p" ] && [ -f "$p" ] && printf '%s\n' "$p" ;;
   esac
 }
-path=$(from_fds 2>/dev/null | unique) || exit 1
-[ -n "$path" ] || path=$(from_id 2>/dev/null | unique) || exit 1
+path=$(from_id 2>/dev/null | unique) || exit 1
+[ -n "$path" ] || path=$(from_fds 2>/dev/null | unique) || exit 1
 [ -n "$path" ] || exit 1
 exec tail -c 262144 "$path"
 `;
 
 const safeId = (value?: string) => value && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value) ? value : "";
-function sessionArg(argv: string[], flag: string) {
+const codexValueOption = /^(?:-[acCimps]|--(?:add-dir|ask-for-approval|cd|config|disable|enable|env|image|local-provider|model|profile|remote|remote-auth-token-env|sandbox))$/;
+
+function sessionArg(argv: string[], kind: string) {
+  const flags = kind === "pi" ? ["--session", "--session-id"] : ["--resume"];
   for (let i = 1; i < argv.length && argv[i] !== "--"; i++) {
-    if (argv[i] === flag) return argv[i + 1];
-    if (argv[i]?.startsWith(`${flag}=`)) return argv[i]!.slice(flag.length + 1);
+    const arg = argv[i]!;
+    const flag = flags.find(option => arg === option || arg.startsWith(`${option}=`));
+    if (flag) return arg === flag ? argv[i + 1] : arg.slice(flag.length + 1);
+  }
+  if (kind !== "codex") return;
+  // Only the first positional token can be the resume subcommand, not an option value or a prompt.
+  for (let i = 1; i < argv.length && argv[i] !== "--"; i++) {
+    const arg = argv[i]!;
+    if (codexValueOption.test(arg)) i++;
+    else if (!arg.startsWith("-")) return arg === "resume" ? argv[i + 1] : undefined;
+  }
+}
+
+function piSessionDir(argv: string[]) {
+  const prefix = "PI_CODING_AGENT_SESSION_DIR=";
+  for (const arg of argv) {
+    if (arg === "--") break;
+    if (!arg.startsWith(prefix)) continue;
+    const path = arg.slice(prefix.length);
+    if (path.startsWith("/") && !/[\x00-\x1f\x7f]/.test(path)) return path.replace(/\/+$/, "") || "/";
   }
 }
 
 export async function readTranscript(client: ExecClient, on: string | undefined, terminal: Terminal, kind: string,
   working: boolean, signal: AbortSignal): Promise<TranscriptPreview | undefined> {
   if (!["codex", "claude", "pi", "agy"].includes(kind) || signal.aborted) return;
-  const flag = kind === "pi" ? "--session" : "--resume";
+  const foreground = terminal.foreground?.argv ?? [];
   const label = terminal.labels?.["alma.session"];
   const prefix = `${kind}:id:`;
-  const id = safeId(sessionArg(terminal.foreground?.argv ?? [], flag) ?? sessionArg(terminal.argv, flag)
-    ?? (label?.startsWith(prefix) ? label.slice(prefix.length) : undefined));
+  const id = safeId(sessionArg(foreground, kind)) || safeId(sessionArg(terminal.argv, kind))
+    || safeId(label?.startsWith(prefix) ? label.slice(prefix.length) : undefined);
   const pid = terminal.foreground?.pid;
   const process = Number.isSafeInteger(pid) && pid! > 0 ? String(pid) : "";
   if (!process && !id) return;
   const cwd = terminal.foreground?.cwd || terminal.cwd;
   const piDir = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+  const piOverride = kind === "pi" ? piSessionDir(foreground) ?? piSessionDir(terminal.argv) ?? "" : "";
   try {
-    const result = await exec(client, { on }, ["sh", "-c", probe, "sh", kind, process, id, piDir],
+    const result = await exec(client, { on }, ["sh", "-c", probe, "sh", kind, process, id, piDir, piOverride],
       AbortSignal.any([signal, AbortSignal.timeout(900)]), undefined, 0.75);
     if (result.code === 0) return parseTranscript(kind, result.stdout.toString("utf8"), working);
   } catch { /* Unavailable or unsupported: use the visible screen. */ }
