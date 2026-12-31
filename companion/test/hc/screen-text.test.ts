@@ -30,6 +30,12 @@ test("fallback never shows shell invocations or spinners as prose or steps", () 
   expect(recentSteps(screen)).toEqual(["Searching the code"]);
 });
 
+test("fallback keeps natural progress prose and ignores tool markers inside code", () => {
+  const screen = "› Check the dials\n• Running the tests now.\n  ```text\n  ▸ raw tool output\n  ⎿ /bin/bash --private=raw-argument\n  ```\n• Ran /bin/bash -lc 'bun test --private=raw-argument'\n›";
+  expect(lastAnswer(screen)).toBe("Running the tests now.");
+  expect(recentSteps(screen)).toEqual(["Running tests"]);
+});
+
 const passwordOnly = "redis://:example-password@localhost:6379/0";
 
 test("redact a password-only URL from a screen answer", () => {

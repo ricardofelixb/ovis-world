@@ -34,6 +34,12 @@ test("Codex keeps current commentary and three distinct step labels, then the fi
   expect(parseTranscript("codex", jsonl(...rows), false)?.text).toBe("");
 });
 
+test("a multiline credential is removed as a block, including its unmarked body", () => {
+  const answer = "I removed the key.\n\n-----BEGIN OPENSSH PRIVATE KEY-----\nbase64-private-material\n-----END OPENSSH PRIVATE KEY-----\n\nRotate it before retrying.";
+  const data = parseTranscript("codex", jsonl(message("user", "Check the key"), message("assistant", answer, "final_answer")), false);
+  expect(data?.text).toBe("I removed the key.\n\nRotate it before retrying.");
+});
+
 test.each(["claude", "pi"] as const)("%s ignores tool results and reasoning, and reads prose and named steps", kind => {
   const row = (role: string, content: unknown[], done = false) => ({ type: kind === "pi" ? "message" : role, timestamp: stamp,
     message: { role, content, ...(kind === "pi" ? { stopReason: done ? "stop" : "toolUse" } : { stop_reason: done ? "end_turn" : "tool_use" }) } });
