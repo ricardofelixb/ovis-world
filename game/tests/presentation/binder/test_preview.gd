@@ -33,7 +33,7 @@ func _reads(peer: Peer) -> Array[Dictionary]:
 	return reads
 
 
-func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "", final := false, prompt := "") -> void:
+func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "", final := false, prompt := "", work := {}) -> void:
 	var frame := {"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
 		"text":text, "command":command}
 	if prompt:
@@ -42,6 +42,8 @@ func _reply(peer: Peer, request: Dictionary, text: String, command := "", conver
 		frame.final = true
 	if conversation:
 		frame.conversation = conversation.repeat(64)
+	if work:
+		frame.work = work
 	peer.deliver(frame)
 
 
@@ -432,6 +434,45 @@ func test_preload_every_floor_once_without_camera_or_movement_requests() -> void
 	binder._poll_previews(3_620_000)
 	check(first.text == "Reply conv:pc:0" and first.command == "", "returning immediately restores the right reply")
 	check(peer.frames.is_empty(), "time, walking, travel and equivalent rosters trigger zero requests")
+	room.free()
+
+
+func test_work_refreshes_on_the_current_floor_without_roster_activity() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var a := "conv:pc:0"
+	var b := "conv:west:0"
+	_snapshot(peer, {a:_lead(0), b:_lead(1).merged({"key":b, "machineId":"west"}, true)}, {"pc":MACHINE, "west":MACHINE})
+	check(binder.seating.location(a).x == 1 and binder.seating.location(b).x == 2, "one active desk on each floor")
+	binder._poll_previews(10_000)
+	for request in _reads(peer):
+		_reply(peer, request, "Checking the dial.", "", "a", false, "Fix the dial", {"steps":["Reading src/dial.ts"]})
+	var screen := binder.stations[binder.seating.location(a).y - 1].screen
+	check(screen.text == "Checking the dial.", "show initial commentary")
+	binder._poll_previews(13_499)
+	check(_reads(peer).is_empty(), "wait for the refresh interval")
+	binder._poll_previews(13_500)
+	var refreshed := _reads(peer)
+	check(refreshed.size() == 1 and str(refreshed[0].agent_key) == a, "only the current floor refreshes")
+	if refreshed.is_empty():
+		room.free()
+		return
+	binder._poll_previews(17_000)
+	check(_reads(peer).is_empty(), "do not overlap a pending refresh")
+	_reply(peer, refreshed[0], "The dial is moving now.", "", "a", false, "Fix the dial", {"steps":["Running tests"]})
+	check(screen.text == "The dial is moving now." and binder._previews[a].work == {"steps":["Running tests"]}, "paint new commentary and tool steps")
+	binder.travel(2)
+	binder._poll_previews(20_500)
+	var west := _reads(peer)
+	check(west.size() == 1 and str(west[0].agent_key) == b, "refresh follows the current floor")
+	_patch(peer, b, {"attention":"done", "finish":{"id":1}})
+	binder._poll_previews(21_500)
+	for request in _reads(peer):
+		_reply(peer, request, "Fixed.", "", "a", true)
+	binder._poll_previews(26_000)
+	check(_reads(peer).is_empty(), "a finished desk no longer refreshes")
 	room.free()
 
 
