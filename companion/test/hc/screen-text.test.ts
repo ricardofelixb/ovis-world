@@ -32,7 +32,7 @@ test("fallback never shows shell invocations or spinners as prose or steps", () 
 
 test("Antigravity maps parenthesized invocations to clean steps, never raw commands", () => {
   const screen = ["› Check the dials", "• The dial is moving now.",
-    "▸ Running (bun -e 'console.log(123)')", "▸ Running(sh -c 'bun test')", "▸ echo stuff && run-tool",
+    "▸ Running (bun -e 'console.log(123)')", "▸ Running(sh -c 'bun test')", "▸ run-tool && cleanup",
     "▸ Started: bun -e log(secret)", "▸ Started: sh -c run-tool", "▸ run-tool | filter", '▸ run-tool "private-argument"',
     "▸ run-tool 'private-argument'", "▸ `run-tool`", "✓ Finished checking", "›"].join("\n");
   expect(recentSteps(screen)).toEqual(["Running a script", "Running tests", "Finished checking"]);
