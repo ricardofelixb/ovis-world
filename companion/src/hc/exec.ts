@@ -16,9 +16,9 @@ function decodeStream(encoded: string) {
 }
 
 /** Check the exit before interpreting either stream. hc sends arbitrary bytes, not UTF-8. */
-export async function exec(client: ExecClient, place: ExecPlace, argv: string[], signal: AbortSignal, env?: Record<string, string>) {
+export async function exec(client: ExecClient, place: ExecPlace, argv: string[], signal: AbortSignal, env?: Record<string, string>, timeout = EXEC_SECONDS) {
   const result = await client.call<{ code?: number; stdout?: string; stderr?: string; truncated?: boolean; timed_out?: boolean }>(
-    "machine.exec", { ...place, argv, timeout: EXEC_SECONDS, ...(env && { env }) }, signal);
+    "machine.exec", { ...place, argv, timeout, ...(env && { env }) }, signal);
   signal.throwIfAborted();
   if (result?.timed_out === true) throw new DOMException("Machine command timed out", "TimeoutError");
   if (result?.timed_out !== false || result.truncated !== false || !Number.isInteger(result.code)

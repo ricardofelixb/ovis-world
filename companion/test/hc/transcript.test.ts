@@ -72,8 +72,8 @@ test("one read-only probe uses the requested machine and exact session ID, not t
     writeFileSync(path, body);
   };
   const dir = ".codex/sessions/2026/08/20";
-  put(`${dir}/rollout-2026-08-20-exact-id.jsonl`, jsonl(message("user", "Check it"), message("assistant", "The dial works.", "final_answer")));
-  put(`${dir}/rollout-2026-08-20-unrelated-id.jsonl`, jsonl(message("user", "Other session"), message("assistant", "Wrong reply.", "final_answer")));
+  put(`${dir}/rollout-2026-08-20T10-00-00-exact-id.jsonl`, jsonl(message("user", "Check it"), message("assistant", "The dial works.", "final_answer")));
+  put(`${dir}/rollout-2026-08-20T10-00-01-unrelated-id.jsonl`, jsonl(message("user", "Other session"), message("assistant", "Wrong reply.", "final_answer")));
   let calls = 0;
   const client = { async call(method: string, params: { argv: string[]; on?: string; timeout: number }) {
     calls++;
