@@ -72,7 +72,7 @@ export function recentSteps(screen: string, max = 3) {
     const body = line.replace(stepMark, "");
     if (spinner.test(body)) continue;
     const command = body.match(invocation);
-    const step = command ? describeCommand(body.slice(command[0].length))
+    const step = command ? describeCommand(body.slice(command[0].length))[1]
       : !answerMark.test(line) && !toolChrome.test(body) ? prose(body, 80) : "";
     if (step) steps.add(step);
   }

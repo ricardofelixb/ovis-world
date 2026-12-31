@@ -22,19 +22,19 @@ function fileStep(verb: string, path: unknown) {
   return clipPreview(`${verb} ${name || "a file"}`, 80);
 }
 
-export function describeCommand(command: string) {
+export function describeCommand(command: string): [action: string, step: string] {
   const bare = command.slice(0, 8192).replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2\b/g, " ")
     .replace(/^(?:\S+\/)?(?:bash|sh|zsh) -\w*c\s+(['"])([\s\S]*)\1$/, "$2")
     .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "_");
   const calls = bare.split(/&&|\|\||[;\n|]/).map(call => call.trim().replace(/\s+/g, " ")
     .replace(/^(?:(?:\w+=\S*|sudo|time|env|exec|command) )+/, "").replace(/^git (?:-[cC] \S+ )+/, "git "));
   const known = commands.find(([pattern]) => calls.some(call => pattern.test(call)));
-  if (known) return known[1];
+  if (known) return [known[1], known[1]];
   for (const call of calls) {
     const path = /^(?:cat|sed|head|tail|less|nl|bat) (?:.* )?([\w@~.+/-]*[/.][\w@~.+/-]*)$/.exec(call)?.[1];
-    if (path && !hasCredential(command)) return fileStep("Reading", path);
+    if (path && !hasCredential(command)) return ["Read file", fileStep("Reading", path)];
   }
-  return "Running a command";
+  return ["Running a command", "Running a command"];
 }
 
 export function describeStep(name: string, input: unknown): [action: string, step: string] | undefined {
@@ -56,8 +56,7 @@ export function describeStep(name: string, input: unknown): [action: string, ste
     case "bash": case "shell": case "shell_command": case "local_shell": case "exec": case "exec_command": case "run_command": {
       const given = fields.cmd ?? fields.command ?? fields.CommandLine ?? args;
       const command = Array.isArray(given) ? given.at(-1) : given;
-      const label = typeof command === "string" ? describeCommand(command) : "Running a command";
-      return [label, label];
+      return describeCommand(typeof command === "string" ? command : "");
     }
     case "grep": case "glob": case "find": case "ls": case "grep_search": case "list_dir": return ["Search files", "Searching the code"];
     case "web_search": case "websearch": case "search_web": return ["Web search", "Searching the web"];

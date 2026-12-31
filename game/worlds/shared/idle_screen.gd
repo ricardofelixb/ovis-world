@@ -58,8 +58,12 @@ const BODY_HEIGHT := MAX_LINES * LINE_STEP
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
-# Only shell prefixes get a prompt. Tool labels are fixed, never arguments.
-static var _tool := RegEx.create_from_string(r"^(?:Read file|Edit file|Search files|Web search|1 tool call|1 command|(?:[2-9]|[1-9][0-9]{1,3}) (?:tool calls|commands))\z")
+# Only shell prefixes get a prompt. Tool labels from companion/src/hc/steps.ts never carry arguments.
+const TOOL_ACTIONS := ["Read file", "Edit file", "Search files", "Web search", "Read web page", "Update plan", "Use a helper",
+	"Running tests", "Checking CI", "Building", "Installing dependencies", "Checking the code", "Reviewing changes",
+	"Committing changes", "Working in git", "Checking GitHub", "Searching the code", "Making a web request",
+	"Running a script", "Running a command"]
+static var _tool := RegEx.create_from_string(r"^(?:1 tool call|1 command|(?:[2-9]|[1-9][0-9]{1,3}) (?:tool calls|commands))\z")
 static var _command := RegEx.create_from_string(r"^(?:git (?:diff|status|log|show|add|commit|fetch|pull|push|branch|switch|checkout|merge|rebase)|(?:bun|npm|pnpm|yarn) (?:test|install|build)|cargo (?:build|test|check|fmt)|go (?:build|test)|pytest|rg|ls|make|godot)\z")
 static var _mono: Font
 static var _sans: Font
@@ -185,7 +189,7 @@ func show_preview(update: Variant, action: Variant, keep_reply := false, user_pr
 
 
 static func clean_action(action: Variant) -> String:
-	return str(action) if action is String and (_command.search(str(action)) or _tool.search(str(action))) else ""
+	return str(action) if action is String and (action in TOOL_ACTIONS or _command.search(str(action)) or _tool.search(str(action))) else ""
 
 
 static func text_font() -> Font:
