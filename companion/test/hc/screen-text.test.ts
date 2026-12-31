@@ -51,7 +51,7 @@ test("recover the last prose past tool chrome without crossing the latest prompt
 
 test("extract and cap the latest visible prompt and three recent clean steps", () => {
   const request = "x".repeat(199), step = "s".repeat(79);
-  const screen = `> Earlier request\n› ${request}🌿\n○ Too old\n▸ Loading\n⏺ ${step}🌿\n✓ Finished reading\n⎿ ${passwordOnly}\n╭─────╮\n│ › Draft goes here │\n╰─────╯`;
+  const screen = `> Earlier request\n› ${request}🌿\n○ Too old\n▸ Loading\n⎿ ${step}🌿\n✓ Finished reading\n⎿ ${passwordOnly}\n╭─────╮\n│ › Draft goes here │\n╰─────╯`;
   expect(lastPrompt(screen)).toBe(request);
   expect(lastPrompt(`❯ ${passwordOnly}\n─────\n❯`)).toBe("");
   expect(recentSteps(screen)).toEqual(["Too old", step, "Finished reading"]);
