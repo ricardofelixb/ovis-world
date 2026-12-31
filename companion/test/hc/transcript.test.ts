@@ -34,6 +34,12 @@ test("Codex keeps current commentary and three distinct step labels, then the fi
   expect(parseTranscript("codex", jsonl(...rows), false)?.text).toBe("");
 });
 
+test("a shell file read has a fixed action label and a short step label", () => {
+  const tail = jsonl(message("user", "Check the dial"),
+    codex({ type: "function_call", name: "exec_command", arguments: '{"cmd":"head -10 /repo/src/dial.ts"}' }));
+  expect(parseTranscript("codex", tail, true)).toMatchObject({ command: "Read file", work: { steps: ["Reading src/dial.ts"] } });
+});
+
 test("a multiline credential is removed as a block, including its unmarked body", () => {
   const answer = "I removed the key.\n\n-----BEGIN OPENSSH PRIVATE KEY-----\nbase64-private-material\n-----END OPENSSH PRIVATE KEY-----\n\nRotate it before retrying.";
   const data = parseTranscript("codex", jsonl(message("user", "Check the key"), message("assistant", answer, "final_answer")), false);
