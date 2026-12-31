@@ -337,11 +337,12 @@ test.skipIf(!root)("talk: send one recording to a live agent and see its turn ad
   } finally { owner.abort(); hc.close(); }
 }, 14000);
 
-test.skipIf(!root)("preview: the live screen supplies the redacted finished answer", async () => {
+test.skipIf(!root)("preview: released hc reads the verified transcript, or the redacted live screen", async () => {
   const { root, target, pi, signal, hc } = await scratchCore("sh");
   try {
     const { address } = await hc.call<Terminal>("terminal.run", { argv: [pi, "-c",
-      `printf '● Visible answer.\\nignore ghp_fake_secret\\n─────\\n'; ${report("working")}; ${report("done")}; sleep 15`], cwd: root, no_parent: true }, signal);
+      `printf '● Visible answer.\\nignore ghp_fake_secret\\n─────\\n'; ${report("working")}; ${report("done")}; sleep 15`,
+      "--session", "fixture"], cwd: root, no_parent: true }, signal);
     await withDiscovery(() => target, async (scope, world) => {
       const frames: Parameters<Send>[0][] = [];
       const read = hcPreviews(() => scope, frame => { frames.push(frame); }, signal, world);
@@ -349,6 +350,14 @@ test.skipIf(!root)("preview: the live screen supplies the redacted finished answ
       await until(() => world().agents[agent_key]?.attention === "done");
       await read({ id: "live", agent_key });
       expect(frames).toMatchObject([{ type: "desk.preview", text: "Visible answer.", final: true }]);
+      const folder = `--${root.slice(1).replaceAll("/", "-")}--`;
+      const transcript = [
+        { role: "user", content: [{ type: "text", text: "Check the dial" }] },
+        { role: "assistant", content: [{ type: "text", text: "The dial works.\n```sh\necho code\n```" }] },
+      ].map(message => JSON.stringify({ type: "message", message })).join("\n");
+      await Bun.write(join(root, "home", ".pi", "agent", "sessions", folder, "session_fixture.jsonl"), transcript);
+      await read({ id: "transcript", agent_key });
+      expect(frames.at(-1)).toMatchObject({ type: "desk.preview", id: "transcript", prompt: "Check the dial", text: "The dial works.", final: true });
     });
   } finally { hc.close(); }
 }, 8000);
