@@ -18,6 +18,7 @@ const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 ## One shared read budget for all floors.
 const PREVIEW_DESKS := 4
 const PREVIEW_EVERY := 1000
+const WORK_REFRESH := 3500
 ## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
 const MID_TURN := ["working", "blocked"]
@@ -88,6 +89,7 @@ class Preview:
 	var ask := ""
 	var asked := -1
 	var retry := false
+	var refresh_at := -1
 	var revision_queued := false
 
 	func contents() -> Array:
@@ -663,6 +665,7 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
 		preview.ask = ""
 		preview.action = ""
+		preview.refresh_at = -1
 		preview.revision_queued = false
 		_queued[key] = true
 	elif preview.meta != meta:
@@ -738,10 +741,16 @@ func _poll_previews(now: int) -> void:
 					_paint_preview(station, preview)
 	var urgent := not _priority_preview.is_empty() and _queued.has(_priority_preview)
 	var batch := now >= _next_preview_batch
-	if (not batch and not urgent) or _queued.is_empty():
+	if not batch and not urgent:
 		return
 	var sent := 0
 	var keys := _queued.keys()
+	if batch:
+		# Live refreshes fill spare slots after edits/finishes, never queue across floors.
+		for station in stations:
+			var preview: Preview = _previews.get(station.key)
+			if station.screen and preview and preview.refresh_at >= 0 and now >= preview.refresh_at and not _queued.has(station.key):
+				keys.append(station.key)
 	if urgent:
 		keys.erase(_priority_preview)
 		keys.push_front(_priority_preview)
@@ -751,7 +760,8 @@ func _poll_previews(now: int) -> void:
 		var preview := _previews[key]
 		if preview.ask or key == _session.focused_agent_key:
 			continue
-		preview.retry = not _queued[key]
+		preview.retry = not _queued.get(key, true)
+		preview.refresh_at = -1
 		preview.revision_queued = false
 		_queued.erase(key)
 		_asks += 1
@@ -777,6 +787,8 @@ func _preview(frame: Dictionary) -> void:
 	var reply := Idle._clean_text(frame.get("text"))
 	var user_prompt := Idle._clean_text(frame.get("prompt"), Idle.MAX_PROMPT_CHARS)
 	var work: Dictionary = frame.work if frame.get("work") is Dictionary else {}
+	if work and preview.turn[1] == "working":
+		preview.refresh_at = _preview_clock + WORK_REFRESH
 	# A turn in progress owns the glass, even before the agent says anything.
 	if reply or work or conversation != preview.conversation:
 		preview.reply = reply
