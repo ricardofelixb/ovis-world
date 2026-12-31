@@ -92,7 +92,7 @@ export function parseTranscript(kind: string, tail: string, working: boolean): T
       }
     }
   }
-  if (!hasUser) return;
+  if (!hasUser && !note && !final && !command && !steps.size) return;
   return { prompt, text: working ? note : final, command, ...(working && { work: { since, steps: [...steps] } }) };
 }
 
