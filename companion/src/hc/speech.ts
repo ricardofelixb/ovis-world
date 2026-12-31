@@ -4,8 +4,10 @@ import type { SpeechEngine } from "../voice/engine";
 import { endReply, player } from "../voice/reply";
 import type { SpeechVoice } from "../voice/speech";
 import type { Terminal } from "./roster";
-import { clipPreview, lastAnswer, statusText } from "./screen-text";
+import { prose } from "./prose";
+import { lastAnswer, screenProse } from "./screen-text";
 import type { HcTerminals } from "./terminal";
+import { readTranscript } from "./transcript";
 
 type Reply = { agent_key: string; confirm_id: string; voice: SpeechVoice };
 type Playback = {
@@ -56,18 +58,32 @@ export function hcSpeech(connection: () => HcTerminals | undefined, world: () =>
     if (turn.answer && !(typeof terminal.turn === "number" && terminal.turn > turn.answer.baseline)) return;
     clearTimeout(turn.timer);
     turn.reading = { turn: terminal.turn };
-    void read(turn, terminal.address);
+    void read(turn, terminal);
   }
-  async function read(turn: Playback, terminal: string) {
+  async function read(turn: Playback, terminal: Terminal) {
     const signal = turn.controller.signal;
+    const { client, roster } = turn.scope;
+    const stillReading = () => {
+      const live = active === turn ? current(turn) : undefined;
+      if (live?.address === terminal.address && live.created_ms === terminal.created_ms
+        && atRest(live) && live.turn === turn.reading?.turn) return live;
+    };
     try {
-      const screen = await turn.scope.client.call<{ text: string }>("terminal.read", { terminal, lines: 0 },
-        AbortSignal.any([signal, AbortSignal.timeout(5000)]));
-      if (active !== turn) return;
-      const live = current(turn);
-      if (!live || !atRest(live) || live.turn !== turn.reading?.turn) return empty(turn);
-      const text = lastAnswer(screen.text, turn.answer?.prompt) || clipPreview(statusText(live.status?.msg));
-      if (!(await play(turn.request, text, signal))) empty(turn);
+      const machine = roster.hireMachine(turn.agent.machineId);
+      const data = machine && await readTranscript(client, machine.on, terminal, turn.agent.agentKind ?? "", false, signal);
+      let live = stillReading();
+      if (!live) return empty(turn);
+      const prompt = prose(turn.answer?.prompt ?? "", 200);
+      let text: string;
+      if (data && (!turn.answer || (prompt && data.prompt === prompt))) text = data.text;
+      else {
+        const screen = await client.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 },
+          AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+        live = stillReading();
+        if (!live) return empty(turn);
+        text = lastAnswer(screen.text, turn.answer?.prompt);
+      }
+      if (!(await play(turn.request, text || screenProse(live.status?.msg), signal))) empty(turn);
       if (active === turn) stop();
     } catch { empty(turn); }
   }
